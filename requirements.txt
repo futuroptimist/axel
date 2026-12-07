@@ -4,7 +4,7 @@ cryptography==46.0.5
 requests==2.34.2
 python-dotenv
 rich
-pandas==2.2.2
+pandas==3.1.2
 pytest
 pytest-cov
 

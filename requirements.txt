@@ -1,6 +1,6 @@
 pyyaml
 tzdata==2026.6
-cryptography==46.0.5
+cryptography==51.0.1
 requests==2.34.2
 python-dotenv
 rich

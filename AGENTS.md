@@ -6,6 +6,7 @@ This file guides LLM assistants working on this repository. See the [Agents.md s
 - `axel/` – Python package with the CLI and helpers
 - `tests/` – pytest suite
 - `docs/` – documentation and security notes
+- `outages/` – dated outage postmortems and their companion JSON metadata
 - `examples/` – sample repo lists
 - `issues/` – markdown tasks to track progress
 
@@ -25,6 +26,25 @@ This file guides LLM assistants working on this repository. See the [Agents.md s
 2. Ensure all checks pass and coverage does not regress
 3. Include screenshots if UI changes are introduced
 4. Keep each PR focused on one concern
+5. Review incident reports for the [outage catalog convention](README.md#outage-postmortems), even when CI is green.
+
+### Outage postmortem review
+
+- **Authors:** Store each outage or operational incident postmortem as
+  `outages/YYYY-MM-DD-<slug>.md` with a same-stem `.json` file in `outages/`.
+  Use the incident date, not the PR date. The JSON `id` must equal the
+  filename stem, `date` must match the filename date, and `longForm`
+  must point to the matching Markdown file from the repo root.
+- **Reviewers:** When a PR introduces, moves, or edits a postmortem, inspect the
+  changed paths and the resulting tree. Flag the report if it lives in
+  `docs/` or elsewhere, or if the companion is missing or mismatched. Name
+  the offending path and the expected Markdown/JSON pair in the finding; do
+  not call the PR ready until corrected. A runbook or guide that only explains
+  or links to postmortems is not itself an incident record.
+- **Example:** A PR adding only
+  `docs/github-authentication-postmortem-2026-12.md` is a format finding.
+  Use the [paired GitHub authentication outage record](outages/2026-12-13-github-authentication-loss.md)
+  as the corrected example.
 
 ## Programmatic Checks
 ```bash

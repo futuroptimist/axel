@@ -1,0 +1,15 @@
+{
+  "id": "2026-12-13-github-authentication-loss",
+  "date": "2026-12-13",
+  "component": "GitHub authentication for Kepler's automated pull request workflow",
+  "impact": "Kepler could prepare and test changes but could not reliably publish or manage pull requests without manual handoffs.",
+  "rootCause": "The connected GitHub session required reauthentication across multiple repositories, and no alternate cloud write path was verified. The exact time and upstream reason the connection became invalid are unknown.",
+  "resolution": "Reconnected GitHub and verified authenticated reads, draft creation, ready-for-review, and a review-fix push on Axel #272 without a Mac handoff. Added private connector health alerts and immediate normal-path failure reporting. The first reported push failure to verified PR creation spanned 5 days, 20 hours, 7 minutes; this was not measured continuous downtime.",
+  "references": [
+    "outages/2026-12-13-github-authentication-loss.md",
+    "https://github.com/futuroptimist/axel/pull/272",
+    "https://github.com/futuroptimist/sugarkube/pull/2950",
+    "https://status.openai.com/incidents/01M9RNR3B60NGC52DM88NQ673R"
+  ],
+  "longForm": "outages/2026-12-13-github-authentication-loss.md"
+}

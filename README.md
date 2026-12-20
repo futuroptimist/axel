@@ -46,6 +46,38 @@ This launches the token.place server, relay and a mock LLM using one command.
 
 Update this section when directories move so the README stays authoritative for new contributors.
 
+## Outage postmortems
+
+This is Axel's learning archive, not just an incident log. Human and AI
+contributors can start here to learn how this codebase fails in practice and
+why its safeguards exist. Before changing an affected component, look for an
+Axel incident with similar symptoms. Link to records in other repositories
+when useful, but explain what failed, how it affects Axel or its workflow,
+and what Axel contributors should do differently.
+
+Real incidents belong in the top-level [`outages/`](outages/) catalog, not
+in `docs/`. Use the incident date (identify the timeline's timezone in the
+report) and a shared slug:
+
+- `outages/YYYY-MM-DD-<slug>.md`: impact, evidence, timeline, recovery, open
+  questions, and follow-up actions. Explain the failed assumption, the
+  safeguard or check that would help next time, and how to verify it. Link
+  existing checks where present; otherwise label the safeguard as proposed
+  and name the component or test it belongs to. Keep an unknown initiating
+  cause explicit.
+- `outages/YYYY-MM-DD-<slug>.json`: `id`, `date`, `component`, `rootCause`,
+  `resolution`, `references`, and `longForm`. Match `id` to the filename
+  stem and `date` to its date prefix. Set `longForm` to the exact
+  repository-relative Markdown path.
+
+Before marking a PR ready, check that both files exist under `outages/` and
+match. Reviewers should flag any one-off postmortem under `docs/` or missing
+or mismatched companion, even if CI passes. See the
+[GitHub authentication report](outages/2026-12-13-github-authentication-loss.md)
+and its [metadata](outages/2026-12-13-github-authentication-loss.json) for a
+working example. General documentation that links to an incident can stay
+in `docs/`.
+
 ## status
 
 Axel is currently in **alpha** while workflows and integrations continue to harden.
@@ -53,6 +85,21 @@ Start with the [FAQ](docs/FAQ.md) for common setup questions and read through
 [Known Issues & Footguns](docs/KNOWN_ISSUES.md) before running the CLI across multiple repositories.
 Automated coverage for these references lives in
 `tests/test_readme.py::test_readme_includes_alpha_status_and_supporting_docs`.
+
+### Autonomous PR workflow MVP
+
+The MVP is not yet demonstrated. To count, Axel must take one authorized change
+in one repository through implementation, tests, branch publication, draft PR,
+ready-for-review, and applicable CI and AI-review follow-up on the latest head.
+The maintainer receives the draft link when it opens and retains final human
+review and merge. A PR opened by Kepler or pushed from the maintainer's terminal
+is not proof Axel ran that loop.
+
+In a controlled failure test, an unavailable normal GitHub path must pause the
+affected stage, report a redacted error promptly, and resume from the verified
+branch or PR after recovery without opening a duplicate. A
+design, green fixtures, or restored read access alone does not establish this
+milestone.
 
 ## roadmap
 - [x] maintain a list of repos in `repos.txt`

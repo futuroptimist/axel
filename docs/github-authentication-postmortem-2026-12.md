@@ -1,9 +1,9 @@
 # Postmortem: GitHub authentication loss stalled automated PR delivery
 
 **Incident window:** December 13–19, 2026 (Pacific time); earlier write friction
-observed December 9–12. **Status as of December 19, about 6:52 p.m. PT:**
-authenticated repo reads restored for Axel, with push permission reported;
-actual writes, full workflow recovery, and upstream cause not yet verified.
+observed December 9–12. **Status as of December 19, about 6:57 p.m. PT:**
+authenticated reads and direct PR publication were verified for Axel. Review
+follow-through, fleet-wide recovery, and upstream cause remain open.
 
 ## Summary and impact
 
@@ -44,12 +44,24 @@ manual handoffs rather than targeting contribution volume or streaks.
   two checks used different stages and repositories.
 - **About 5 days, 21 hours, 36 minutes** elapsed between the last verified
   healthy 25-repo monitor sweep (December 13, 9:15:42 p.m.) and that successful
-  Axel read. These checkpoints bound the observed period around the wider
-  connection failure; they do not locate the moment access was invalidated.
+  Axel read. These checkpoints bracket the observed degradation, not exact
+  outage bounds; they do not locate the moment access was invalidated.
 - Earlier DSPACE handoffs may represent a separate issue. Access was not
-  checked continuously, and the first verified autonomous write after
-  recovery is still pending. An exact downtime or fleet-wide recovery time
-  is not known.
+  checked continuously. The first verified autonomous publishing milestone
+  is recorded below. Exact downtime and fleet-wide recovery time are unknown.
+
+### Verified connector write recovery
+
+* December 19, 6:55:44 p.m. Pacific: the assistant used the restored GitHub
+  connection to create the commit, branch, and [Axel #272](https://github.com/futuroptimist/axel/pull/272)
+  as a draft. No Mac publishing step was needed. This was **5 days, 20 hours,
+  7 minutes** after the first explicit push-blocker report, an elapsed milestone
+  interval rather than proof of continuous write downtime.
+* At about 6:57 p.m., the assistant verified four green hosted workflows on the
+  initial head and marked the PR ready through the same connection. Every new
+  head still requires applicable CI and fresh review. These milestones establish
+  connected PR publication and ready-state writes, not CLI authentication,
+  fleet-wide recovery, or the cause of the original disconnect.
 
 ## What broke and why
 
@@ -90,7 +102,7 @@ manage PRs,” and “the full workflow is healthy.”
 | Priority | Owner | Action | Done when |
 | --- | --- | --- | --- |
 | P0 | Maintainer + assistant | Use the supported GitHub connection and check expected identity and exact repository access. Initial read and reported push permission are verified for Axel. Do not move credentials between browsers or environments. | Check the intended repo and then verify an authorized mutation; reconnect, an authenticated read, and reported permission are not closure. |
-| P0 | Assistant | On #2950, perform the next authorized review action only after applicable checks permit it. On the next real, eligible change, verify branch push, draft creation, and readback of the exact head. | Draft link is sent immediately; ready state, CI and fresh AI review on the final head are verified before a separate final human-review handoff. No synthetic PR solely to test publishing. |
+| P0 | Assistant | Use a real, eligible PR to verify branch creation, draft creation and ready-state readback. Axel #272 demonstrated those writes; finish latest-head CI and fresh review. Continue #2950 separately under its own release and review gates. | Draft link is sent immediately; ready state, CI and fresh AI review on the final head are verified before a separate final human-review handoff. No synthetic PR solely to test publishing. |
 | P0 | Assistant | **Report the first confirmed normal-path failure immediately.** Include repo, stage, sanitized exact error, last known success, work continuing independently, and any specific maintainer action. Diagnose together. Do not wait for the routine ten-minute update or silently switch to the maintainer's terminal. | A failed authentication preflight or authorized write produces one timely, actionable alert. Repeated identical failures update the incident rather than flooding chat. |
 | P0 | Assistant + maintainer | Isolate the failing path. If reconnect restores reads but not writes, compare the same repo and permission on an existing approved repository-backed Codex environment. Check provider-visible authorization and installation history where available. If still unexplained, use [OpenAI Support](https://help.openai.com/en/articles/6614161-how-can-i-contact-support) with UTC timestamps, safe error text, operation and correlation details where available, and a control result. | Record exactly which path failed and whether the comparison or provider evidence confirms a cause; leave unknowns open, not guessed. |
 | P1 | Assistant | Maintain an owner-private workflow wiki with the why, normal lifecycle, owner boundaries, and failure runbook. Keep historical incident evidence versioned, separate from current operating policy. | A new session can follow the process without relying on weeks-old conversation; work-hours and required approvals remain in force. |

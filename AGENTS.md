@@ -30,6 +30,11 @@ This file guides LLM assistants working on this repository. See the [Agents.md s
 
 ### Outage postmortem review
 
+Read relevant entries in this repo's `outages/` before changing a component
+with incident history. The catalog is learning context for humans and AI agents
+working on Axel: it explains which assumptions failed here, what decisions
+followed, and which signals or regression checks matter now.
+
 - **Authors:** Store each outage or operational incident postmortem as
   `outages/YYYY-MM-DD-<slug>.md` with a same-stem `.json` file in `outages/`.
   Use the incident date, not the PR date. The JSON `id` must equal the
@@ -39,8 +44,11 @@ This file guides LLM assistants working on this repository. See the [Agents.md s
   changed paths and the resulting tree. Flag the report if it lives in
   `docs/` or elsewhere, or if the companion is missing or mismatched. Name
   the offending path and the expected Markdown/JSON pair in the finding; do
-  not call the PR ready until corrected. A runbook or guide that only explains
-  or links to postmortems is not itself an incident record.
+  not call the PR ready until corrected. Also check that the report teaches
+  a contributor unfamiliar with the incident what to inspect or test in this
+  codebase. If that is missing, request a specific lesson grounded in the
+  observed failure and linkable evidence. A runbook or guide that only
+  explains or links to postmortems is not itself an incident record.
 - **Example:** A PR adding only
   `docs/github-authentication-postmortem-2026-12.md` is a format finding.
   Use the [paired GitHub authentication outage record](outages/2026-12-13-github-authentication-loss.md)
@@ -68,4 +76,8 @@ pytest --cov=axel --cov=tests
 - Scan for secrets with the command in `README.md` before publishing
 - Integrate `token.place` clients and coordinate with [gabriel](https://github.com/futuroptimist/gabriel)
 - Use [`futuroptimist/flywheel`](https://github.com/futuroptimist/flywheel) when starting new repositories to
-  inherit preconfigured linting, testing, and docs checks
+  inherit preconfigured linting, testing, and docs checks. Flywheel is the
+  opinionated reference stack and a superset of conventions used across the
+  maintainer's repositories. Check Axel's local rules and examples first,
+  then consult Flywheel for applicable precedent. Don't copy unrelated
+  boilerplate or override a documented Axel-specific decision.

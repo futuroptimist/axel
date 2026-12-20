@@ -48,12 +48,23 @@ Update this section when directories move so the README stays authoritative for 
 
 ## Outage postmortems
 
+This is Axel's learning archive, not just an incident log. Human and AI
+contributors can start here to learn how this codebase fails in practice and
+why its safeguards exist. Before changing an affected component, look for an
+Axel incident with similar symptoms. Link to records in other repositories
+when useful, but explain what failed, how it affects Axel or its workflow,
+and what Axel contributors should do differently.
+
 Real incidents belong in the top-level [`outages/`](outages/) catalog, not
 in `docs/`. Use the incident date (identify the timeline's timezone in the
 report) and a shared slug:
 
 - `outages/YYYY-MM-DD-<slug>.md`: impact, evidence, timeline, recovery, open
-  questions, and follow-up actions. Keep an unknown initiating cause explicit.
+  questions, and follow-up actions. Explain the failed assumption, the
+  safeguard or check that would help next time, and how to verify it. Link
+  existing checks where present; otherwise label the safeguard as proposed
+  and name the component or test it belongs to. Keep an unknown initiating
+  cause explicit.
 - `outages/YYYY-MM-DD-<slug>.json`: `id`, `date`, `component`, `rootCause`,
   `resolution`, `references`, and `longForm`. Match `id` to the filename
   stem and `date` to its date prefix. Set `longForm` to the exact

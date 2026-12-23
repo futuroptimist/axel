@@ -4,7 +4,7 @@
   "component": "Slack history verification for merge announcements",
   "impact": "The normal history reader could not perform delivery and duplicate checks. Four actual bot announcements were independently verified.",
   "rootCause": "The normal history reader reported no selected workspace despite independently verified workspace and conversation membership. The upstream reason is unknown.",
-  "resolution": "The original bot sender and an authorized separate read-only path delivered and verified four announcements. No settings or credentials changed. Normal history remained degraded at the last check.",
+  "resolution": "The original bot sender delivered four merge announcements, and a separate authorized read-only path verified all four. No settings or credentials changed. Normal history remained degraded at the last check.",
   "references": [
     "outages/2026-12-22-slack-history-access.md",
     "https://kepler-projects.futuroptimist.chatgpt.site/#K-533",

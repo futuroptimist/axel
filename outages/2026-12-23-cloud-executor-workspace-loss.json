@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-23-cloud-executor-workspace-loss",
+  "date": "2026-12-23",
+  "component": "Cloud execution workspace continuity after transport disconnect",
+  "impact": "Populated checkouts disappeared after validation. Jobbot retained the immutable candidate; Gabriel and Flywheel exact local repair patches were not identified separately, while remote GitHub and published private sites remained intact.",
+  "rootCause": "The execution transport disconnected; one normal reattachment returned an environment missing the previous workspace. The initiating cause and original workspace recoverability remain unknown.",
+  "resolution": "Alerted the maintainer, confirmed workspace absence by read-only inspection, preserved the retained immutable Jobbot candidate, DSPACE text and validation records, and did not bypass a separate approval denial. Missing exact repair patches need recovery or requalification; publication remains unverified.",
+  "references": [
+    "outages/2026-12-23-cloud-executor-workspace-loss.md",
+    "outages/2026-12-23-cloud-execution-authorization.md",
+    "outages/2026-12-13-github-authentication-loss.md",
+    "https://github.com/futuroptimist/jobbot3000",
+    "https://github.com/futuroptimist/gabriel/pull/258"
+  ],
+  "longForm": "outages/2026-12-23-cloud-executor-workspace-loss.md"
+}

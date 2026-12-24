@@ -1,0 +1,14 @@
+{
+  "id": "2026-12-23-github-commit-attribution",
+  "date": "2026-12-23",
+  "component": "Connected GitHub commit identity verification for DSPACE",
+  "impact": "An otherwise correct docs-only commit did not satisfy the repository's author and committer identity requirements, preventing publication via that route.",
+  "rootCause": "The connected route produced mismatched author and committer names; earlier success via a different route does not establish a regression or authentication loss.",
+  "resolution": "Stopped before creating a reference, alerted the maintainer, and transferred the preserved exact object to an existing authorized repository environment. Publication and original-route recovery were pending.",
+  "references": [
+    "outages/2026-12-23-github-commit-attribution.md",
+    "outages/2026-12-13-github-authentication-loss.md",
+    "https://github.com/democratizedspace/dspace/pull/4971"
+  ],
+  "longForm": "outages/2026-12-23-github-commit-attribution.md"
+}

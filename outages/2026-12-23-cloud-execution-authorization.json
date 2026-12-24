@@ -1,0 +1,14 @@
+{
+  "id": "2026-12-23-cloud-execution-authorization",
+  "date": "2026-12-23",
+  "component": "Cloud execution authorization during native dependency validation",
+  "impact": "Two native Python setup attempts were interrupted; focused JavaScript and relay checks continued independently, but native and full-suite proof remained outstanding.",
+  "rootCause": "The execution path reported authorization changed before approval could be applied. The upstream reason and duration are unknown.",
+  "resolution": "Preserved the checkout, alerted the maintainer, and stopped blind retries. The GitHub connector was healthy; affected execution recovery was not yet verified.",
+  "references": [
+    "outages/2026-12-23-cloud-execution-authorization.md",
+    "outages/2026-12-13-github-authentication-loss.md",
+    "https://github.com/futuroptimist/token.place"
+  ],
+  "longForm": "outages/2026-12-23-cloud-execution-authorization.md"
+}

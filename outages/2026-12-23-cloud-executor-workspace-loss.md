@@ -26,10 +26,14 @@ unverified at the last check.
   The immutable candidate payload and validation record were retained
   separately from the vanished workspace. The maintainer was notified
   promptly of both the denied operation and the confirmed access interruption.
-- The local six-file repair for [Gabriel #258](https://github.com/futuroptimist/gabriel/pull/258),
-  commit beginning `3aa0f08`, was absent after recovery; the remote pull
-  request remained intact. Design and test notes survived, but no separately
-  verified byte-identical patch was identified. Rebuild from the verified
+- A separate, unpushed six-file local tooling-repair candidate, commit
+  beginning `3aa0f08`, was being prepared to address
+  [Gabriel #258](https://github.com/futuroptimist/gabriel/pull/258).
+  That local candidate was absent after recovery. The actual remote PR
+  remained a one-file Dependabot update of `actions/configure-pages`
+  from 5 to 6 at head `d8dcce2a90e794944d2ddc7b135dca3e4d09d81f`, not
+  the six-file local repair. Design and test notes survived, but no separately
+  verified byte-identical local patch was identified. Rebuild from the verified
   remote base and requalify rather than attributing the earlier tests to
   a reconstructed, potentially different candidate.
 - Independent read-only checks also found the old DSPACE preparation material
@@ -74,7 +78,17 @@ Extend the proposed PR checkpoint work in the
 [authentication incident](2026-12-13-github-authentication-loss.md) and
 [execution authorization incident](2026-12-23-cloud-execution-authorization.md)
 with durable candidate recovery that is independent of the execution
-environment.
+environment. The existing [lifecycle foundation](../docs/design/lifecycle-foundation.md)
+and [lifecycle store](../axel/lifecycle_store.py) supply durable operation
+identity and receipt reconciliation, but are not an execution interface.
+Propose an execution checkpoint component `axel/execution_checkpoint.py`
+and regression suite `tests/test_execution_checkpoint.py`; neither exists
+yet. Keep candidate storage scoped to the authorized repository and
+independent of the execution workspace. The proposed fixtures
+`test_candidate_survives_workspace_loss`,
+`test_reattach_empty_workspace_stops_publication`, and
+`test_exact_tree_reconciliation_refuses_denied_or_stale_candidate` cover
+the prevention, detection and mitigation rows below, respectively.
 
 | Owner | Action | Completion evidence |
 | --- | --- | --- |

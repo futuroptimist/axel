@@ -1,0 +1,19 @@
+{
+  "id": "2026-12-25-cloud-executor-workspace-continuity",
+  "date": "2026-12-25",
+  "component": "Cloud executor workspace continuity after transport recovery",
+  "impact": "Independent tasks lost access to prior populated local checkouts and handoff files after successful reattachment to the same listed computer; merged GitHub source and merge receipts remained intact.",
+  "rootCause": "One task observed a transport disconnect with an executor key change during session recovery. Independent reattachments found prior local objects absent. The initiating cause and original workspace recoverability remain unknown.",
+  "resolution": "Notified the maintainer, verified workspace absence and surviving GitHub merge receipts, reconciled World source to the expected tree, and began reconstructing the staging handoff from retained evidence without executing operational changes. Original workspace recovery remains unverified.",
+  "references": [
+    "outages/2026-12-25-cloud-executor-workspace-continuity.md",
+    "outages/2026-12-23-cloud-executor-workspace-loss.md",
+    "outages/2026-12-23-cloud-execution-authorization.md",
+    "outages/2026-12-13-github-authentication-loss.md",
+    "https://github.com/democratizedspace/world/pull/3",
+    "https://github.com/futuroptimist/sugarkube/pull/2957",
+    "docs/design/lifecycle-foundation.md",
+    "axel/lifecycle_store.py"
+  ],
+  "longForm": "outages/2026-12-25-cloud-executor-workspace-continuity.md"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "2026-12-27-github-commit-attribution-recurrence",
+  "date": "2026-12-27",
+  "component": "DSPACE commit attribution via connected GitHub publication",
+  "impact": "DSPACE could prepare and validate the integration change but the connected path could not publish a correctly attributed commit.",
+  "rootCause": "The connected creation path returned the intended tree and email but both display names were the GitHub login, contrary to repository policy. Upstream cause and regression status are unconfirmed.",
+  "resolution": "Kept the noncompliant candidate unreferenced. Verified the authorized alternate path through identity checks and a Git dry run; publication and connector recovery are not established by those checks.",
+  "references": [
+    "outages/2026-12-23-github-commit-attribution.md",
+    "https://github.com/democratizedspace/dspace/blob/main/CONTRIBUTING.md#agent-commit-identity-contract",
+    "https://github.com/democratizedspace/dspace/pull/4978"
+  ],
+  "longForm": "outages/2026-12-27-github-commit-attribution-recurrence.md"
+}

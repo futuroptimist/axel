@@ -87,6 +87,11 @@ without accessing real user art, credentials or a live GitHub endpoint.
 `tests/test_execution_checkpoint.py` creates disposable synthetic repositories,
 with a declared test plan and fixture, and performs actual full-bundle Git
 clone and independent clean/dirty index/worktree replay (no alternates).
+The dirty case includes separate staged and unstaged bytes for the same
+tracked binary asset, checking both actual Git binary patches and the exact
+restored index and worktree bytes. Both branch refs are validated using a
+conservative ASCII subset of Git branch-name rules; tests compare valid and
+invalid examples with Git itself.
 The restored test executes; post-test fixture mutation or a tracked hook
 mutation invalidates the observed evidence. A thin-bundle warm verification
 passes but a genuinely cold verification and clone fail. Other named

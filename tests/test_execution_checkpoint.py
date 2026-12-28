@@ -70,13 +70,21 @@ def receive(manifest, payload):
     return verify_receiver(manifest, payload, authorized=True, independent=True)
 
 
+BASE_BINARY = b"base\x00\xff\x80\r\n"
+CANDIDATE_BINARY = b"candidate\x00\x80\xff\n"
+STAGED_BINARY = b"staged\x00\xff\x01\r\n\x80"
+WORKTREE_BINARY = b"unstaged\x00\x80\xfe\n\xff\r"
+
+
 def plan(dirty):
     expected = "staged" if dirty else "candidate"
     work = "unstaged" if dirty else "base"
+    binary = WORKTREE_BINARY if dirty else CANDIDATE_BINARY
     code = (
         "from pathlib import Path; "
         f"assert Path('tracked.txt').read_text()=={expected!r}; "
         f"assert Path('working.txt').read_text()=={work!r}; "
+        f"assert Path('asset.bin').read_bytes()=={binary!r}; "
         "assert Path('fixture.txt').read_text()=='declared input'; "
         "print('synthetic candidate validation passed')"
     )
@@ -91,17 +99,21 @@ def fixture(tmp_path, dirty=False):
     git(repo, "config", "user.email", "fixture@example.invalid")
     (repo / "tracked.txt").write_text("base")
     (repo / "working.txt").write_text("base")
-    git(repo, "add", "tracked.txt", "working.txt")
+    (repo / "asset.bin").write_bytes(BASE_BINARY)
+    git(repo, "add", "tracked.txt", "working.txt", "asset.bin")
     git(repo, "commit", "-m", "synthetic base")
     base = text(repo, "rev-parse", "HEAD")
     git(repo, "switch", "-c", "candidate")
     (repo / "tracked.txt").write_text("candidate")
-    git(repo, "add", "tracked.txt")
+    (repo / "asset.bin").write_bytes(CANDIDATE_BINARY)
+    git(repo, "add", "tracked.txt", "asset.bin")
     git(repo, "commit", "-m", "synthetic candidate")
     if dirty:
         (repo / "tracked.txt").write_text("staged")
-        git(repo, "add", "tracked.txt")
+        (repo / "asset.bin").write_bytes(STAGED_BINARY)
+        git(repo, "add", "tracked.txt", "asset.bin")
         (repo / "working.txt").write_text("unstaged")
+        (repo / "asset.bin").write_bytes(WORKTREE_BINARY)
     (repo / "fixture.txt").write_text("declared input")
     bundle = tmp_path / "candidate.bundle"
     git(
@@ -150,6 +162,20 @@ def observed_payload(repo, payload):
 def test_candidate_survives_workspace_loss(tmp_path, dirty):
     _, base, manifest, payload = fixture(tmp_path, dirty)
     recovered, receiver = restore(tmp_path, manifest, payload)
+    # The same tracked binary file has separate staged and unstaged bytes.
+    # A text-only replay or a final worktree-only assertion would miss the
+    # intermediate index state that the manifest requires.
+    assert git(recovered, "show", "HEAD:asset.bin").stdout == CANDIDATE_BINARY
+    assert git(recovered, "show", f"{base}:asset.bin").stdout == BASE_BINARY
+    assert git(recovered, "show", ":asset.bin").stdout == (
+        STAGED_BINARY if dirty else CANDIDATE_BINARY
+    )
+    assert (recovered / "asset.bin").read_bytes() == (
+        WORKTREE_BINARY if dirty else CANDIDATE_BINARY
+    )
+    if dirty:
+        assert b"GIT binary patch" in payload["index.patch"]
+        assert b"GIT binary patch" in payload["worktree.patch"]
     before = source(recovered, base)
     inputs_before = receive(manifest, observed_payload(recovered, payload))
     result = subprocess.run(
@@ -371,4 +397,75 @@ def test_manifest_bounds_and_exact_identity(tmp_path):
     assert (
         manifests(source_id, {**payload, "inputs/fixture.txt": b"other"}).sha256
         != manifest.sha256
+    )
+
+
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "main",
+        "feature/checkpoint",
+        "release/v1.2.3",
+        "a./b",
+        "feature/a-b_c",
+        "a.LOCK/b",
+        "nested/HEAD",
+        "",
+        "HEAD",
+        "-option",
+        "main.lock",
+        "a.lock/b",
+        "a//b",
+        "a/",
+        "/a",
+        ".hidden",
+        "a/.hidden",
+        "a.",
+        "a..b",
+        "a/../b",
+        "a@{x}",
+        "a b",
+        "a~b",
+        "a^b",
+        "a:b",
+        "a?b",
+        "a*b",
+        "a[b",
+        "a\\b",
+        "a\x7f",
+        "a\n",
+    ],
+)
+def test_branch_identity_matches_git_checks(tmp_path, branch):
+    # Git is the oracle in tests only. Production evidence validation uses
+    # pure conservative branch-ref checks, never a process or repository.
+    ref = f"refs/heads/{branch}"
+    full = git(tmp_path, "check-ref-format", ref, check=False).returncode == 0
+    checked = git(tmp_path, "check-ref-format", "--branch", branch, check=False)
+    valid = full and checked.returncode == 0
+    empty = digest(b"")
+    fields = dict(
+        repository="fixture/checkpoint",
+        base_ref="refs/heads/main",
+        candidate_ref="refs/heads/candidate",
+        base_commit="a" * 40,
+        head_commit="a" * 40,
+        head_tree="b" * 40,
+        index_tree="b" * 40,
+        index_patch=empty,
+        worktree_patch=empty,
+    )
+    # Both full branch refs must be independently valid. Detached is an
+    # explicit candidate sentinel, never permitted for the base branch.
+    for field in ("base_ref", "candidate_ref"):
+        if valid:
+            assert getattr(SourceIdentity(**{**fields, field: ref}), field) == ref
+        else:
+            with pytest.raises(ValueError, match="ref identity"):
+                SourceIdentity(**{**fields, field: ref})
+    with pytest.raises(ValueError, match="ref identity"):
+        SourceIdentity(**{**fields, "base_ref": "detached"})
+    assert (
+        SourceIdentity(**{**fields, "candidate_ref": "detached"}).candidate_ref
+        == "detached"
     )

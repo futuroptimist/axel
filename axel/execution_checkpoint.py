@@ -19,6 +19,25 @@ _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 _REF = re.compile(r"refs/heads/[A-Za-z0-9_./-]+\Z")
 
 
+def _branch_ref_ok(ref: str) -> bool:
+    """Accept a conservative ASCII subset of valid full Git branch refs."""
+    if not isinstance(ref, str) or not _REF.fullmatch(ref):
+        return False
+    branch = ref.removeprefix("refs/heads/")
+    # Git check-ref-format --branch imposes two additional restrictions:
+    # the branch name cannot start with a dash or be the special name HEAD.
+    return (
+        branch != "HEAD"
+        and not branch.startswith("-")
+        and not branch.endswith(".")
+        and ".." not in branch
+        and all(
+            part and not part.startswith(".") and not part.endswith(".lock")
+            for part in branch.split("/")
+        )
+    )
+
+
 def digest(data: bytes) -> str:
     """Digest exact bytes, never normalized text."""
     return sha256(data).hexdigest()
@@ -67,12 +86,10 @@ class SourceIdentity:
     def __post_init__(self) -> None:
         _require(bool(_REPO.fullmatch(self.repository)), "repository identity")
         _require(
-            bool(_REF.fullmatch(self.base_ref))
+            _branch_ref_ok(self.base_ref)
             and (
-                self.candidate_ref == "detached"
-                or bool(_REF.fullmatch(self.candidate_ref))
-            )
-            and ".." not in self.base_ref + self.candidate_ref,
+                self.candidate_ref == "detached" or _branch_ref_ok(self.candidate_ref)
+            ),
             "ref identity",
         )
         _require(

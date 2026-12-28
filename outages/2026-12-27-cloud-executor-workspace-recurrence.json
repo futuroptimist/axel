@@ -1,0 +1,16 @@
+{
+  "id": "2026-12-27-cloud-executor-workspace-recurrence",
+  "date": "2026-12-27",
+  "component": "Cloud workspace continuity after successful attachment",
+  "impact": "Previously verified local checkouts, tool caches, unmerged candidate files and local validation artifacts were missing for independent project tasks. Merged GitHub source and independently saved artifacts remained available.",
+  "rootCause": "Successful attachment returned an environment without the expected prior local content. The initiating cause, exact time of loss, and original workspace recoverability remain unknown.",
+  "resolution": "Verified the surviving merged World and Axel source, recovered saved private-site source through supported retrieval, and began reconstruction without live operational replay. Exact uncommitted candidate bytes and original workspace recovery remain unverified.",
+  "references": [
+    "outages/2026-12-27-cloud-executor-workspace-recurrence.md",
+    "outages/2026-12-23-cloud-executor-workspace-loss.md",
+    "outages/2026-12-25-cloud-executor-workspace-continuity.md",
+    "https://github.com/democratizedspace/world/pull/18",
+    "https://github.com/futuroptimist/axel/pull/281"
+  ],
+  "longForm": "outages/2026-12-27-cloud-executor-workspace-recurrence.md"
+}

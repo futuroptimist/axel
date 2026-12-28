@@ -3,22 +3,25 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 
 @pytest.fixture(autouse=True)
-def _reset_token_place_cache() -> None:
-    """Ensure token.place model cache stays isolated per test."""
+def token_models(monkeypatch: pytest.MonkeyPatch):
+    """Explicit empty model catalog; enrichment tests replace it as needed."""
 
     import axel.token_place as token_place
 
     token_place._clear_model_cache()
-    yield
+    models = Mock(return_value=[])
+    monkeypatch.setattr(token_place, "list_models", models)
+    yield models
     token_place._clear_model_cache()
 
 
-def test_suggest_cross_repo_quests_links_repos() -> None:
+def test_suggest_cross_repo_quests_links_repos(token_models: Mock) -> None:
     from axel.quests import suggest_cross_repo_quests
 
     repos = [
@@ -35,9 +38,15 @@ def test_suggest_cross_repo_quests_links_repos() -> None:
     assert "axel" in first["summary"].lower()
     assert "gabriel" in first["summary"].lower()
     assert "security" in first["details"].lower()
+    # All pairs are enriched before ranking, even with a small result limit.
+    token_models.assert_called_once_with(
+        base_url="http://localhost:5000/api/v1", api_key=None
+    )
 
 
-def test_suggest_cross_repo_quests_mentions_gabriel_for_sensitive_pairs() -> None:
+def test_suggest_cross_repo_quests_mentions_gabriel_for_sensitive_pairs(
+    token_models: Mock,
+) -> None:
     from axel.quests import suggest_cross_repo_quests
 
     repos = [
@@ -48,9 +57,12 @@ def test_suggest_cross_repo_quests_mentions_gabriel_for_sensitive_pairs() -> Non
     suggestions = suggest_cross_repo_quests(repos, limit=1)
 
     assert "gabriel" in suggestions[0]["details"].lower()
+    token_models.assert_called_once()
 
 
-def test_suggest_cross_repo_quests_prioritizes_token_template() -> None:
+def test_suggest_cross_repo_quests_prioritizes_token_template(
+    token_models: Mock,
+) -> None:
     from axel.quests import suggest_cross_repo_quests
 
     repos = [
@@ -63,6 +75,7 @@ def test_suggest_cross_repo_quests_prioritizes_token_template() -> None:
 
     assert "gabriel" in details
     assert "token.place" in details
+    token_models.assert_called_once()
 
 
 def test_suggest_cross_repo_quests_enriches_token_place_with_models(
@@ -117,6 +130,7 @@ def test_suggest_cross_repo_quests_handles_token_place_errors(
 
 def test_suggest_cross_repo_quests_forwards_token_place_config(
     monkeypatch: pytest.MonkeyPatch,
+    token_models: Mock,
 ) -> None:
     import axel.quests as quests
 
@@ -153,6 +167,9 @@ def test_suggest_cross_repo_quests_forwards_token_place_config(
     )
     assert captured["config"] == ("https://token.place/api/v1", "secret")
     assert suggestions[0]["details"] == "token quest"
+    token_models.assert_called_once_with(
+        base_url="https://token.place/api/v1", api_key="secret"
+    )
 
 
 def test_suggest_cross_repo_quests_includes_featured_model_in_summary(
@@ -195,23 +212,38 @@ def test_suggest_cross_repo_quests_requires_multiple_repos(repos: list[str]) -> 
     assert suggest_cross_repo_quests(repos) == []
 
 
-def test_cli_prints_suggestions(tmp_path: Path) -> None:
-    repo_file = tmp_path / "repos.txt"
-    repo_file.write_text(
-        "https://github.com/futuroptimist/axel\n"
-        "https://github.com/futuroptimist/gabriel\n"
-        "https://github.com/futuroptimist/token.place\n"
-    )
+def _run_quest_cli(repo_file: Path, *args: str, expected_calls: int):
+    """Exercise the module entrypoint in a fresh, credential-free process.
 
-    result = subprocess.run(
+    Parent pytest fixtures do not propagate into child interpreters. Explicitly
+    inject a synthetic model catalog before running the actual __main__ code,
+    and fail any unexpected Requests transport call inside the child as well.
+    """
+    child = """
+import runpy
+import sys
+from unittest.mock import patch
+
+expected_calls = int(sys.argv.pop(1))
+with (
+    patch(
+        "requests.sessions.Session.request",
+        side_effect=AssertionError("Unexpected HTTP"),
+    ),
+    patch("axel.token_place.list_models", return_value=[]) as models,
+):
+    runpy.run_module("axel.quests", run_name="__main__", alter_sys=True)
+    assert models.call_count == expected_calls
+"""
+    return subprocess.run(
         [
             sys.executable,
-            "-m",
-            "axel.quests",
+            "-c",
+            child,
+            str(expected_calls),
             "--path",
             str(repo_file),
-            "--limit",
-            "1",
+            *args,
         ],
         cwd=Path(__file__).resolve().parents[1],
         capture_output=True,
@@ -220,6 +252,17 @@ def test_cli_prints_suggestions(tmp_path: Path) -> None:
         check=True,
     )
 
+
+def test_cli_prints_suggestions(tmp_path: Path) -> None:
+    repo_file = tmp_path / "repos.txt"
+    repo_file.write_text(
+        "https://github.com/futuroptimist/axel\n"
+        "https://github.com/futuroptimist/gabriel\n"
+        "https://github.com/futuroptimist/token.place\n"
+    )
+
+    result = _run_quest_cli(repo_file, "--limit", "1", expected_calls=1)
+
     output = result.stdout.lower()
     assert "axel" in output
     assert "gabriel" in output
@@ -227,7 +270,7 @@ def test_cli_prints_suggestions(tmp_path: Path) -> None:
 
 
 def test_cli_forwards_token_place_configuration(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token_models: Mock
 ) -> None:
     import axel.quests as quests
 
@@ -266,6 +309,9 @@ def test_cli_forwards_token_place_configuration(
     )
 
     assert captured == [("https://token.place/api/v1", "secret")]
+    token_models.assert_called_once_with(
+        base_url="https://token.place/api/v1", api_key="secret"
+    )
 
 
 def test_suggest_cross_repo_quests_handles_incomplete_urls() -> None:
@@ -331,20 +377,7 @@ def test_cli_handles_no_suggestions(tmp_path: Path) -> None:
     repo_file = tmp_path / "repos.txt"
     repo_file.write_text("https://github.com/futuroptimist/axel\n")
 
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "axel.quests",
-            "--path",
-            str(repo_file),
-        ],
-        cwd=Path(__file__).resolve().parents[1],
-        capture_output=True,
-        text=True,
-        env={"PYTHONPATH": str(Path(__file__).resolve().parents[1])},
-        check=True,
-    )
+    result = _run_quest_cli(repo_file, expected_calls=0)
 
     assert "no quests available" in result.stdout.lower()
 
@@ -378,3 +411,11 @@ def test_main_handles_no_suggestions(
 
     output = capsys.readouterr().out.lower()
     assert "no quests available" in output
+
+
+def test_unmocked_model_transport_is_rejected() -> None:
+    """Regressions fail closed, rather than consult a live model service."""
+    import requests
+
+    with pytest.raises(AssertionError, match="Unit tests must mock HTTP requests"):
+        requests.get("https://example.invalid/models", timeout=1)

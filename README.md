@@ -124,6 +124,7 @@ milestone.
 - [x] review permissions for integrated tools (token.place, gabriel) (see docs/THREAT_MODEL.md)
 - [x] configurable, DST-aware working-hours guard for hillclimb mutations (see [Hillclimb](docs/HILLCLIMB.md#working-hours-guard))
 - [x] achieve 100% test coverage
+- [ ] durable execution checkpoints and normal reattachment ([evidence contract and synthetic qualification](docs/design/execution-checkpoint-contract.md)); storage integration, live reconnect evidence and operational authority remain separate
 - [ ] bounded resumable local backup and restore ([proposed design](docs/design/resumable-backup-contract.md); implementation requires separate authorization)
 - [ ] sanitized kanban domain/UI and adapter extraction ([K269 design](docs/design/sanitized-kanban-contract.md); online integrations, migration and deployment require separate authorization)
 - [x] local synthetic read-only web board presentation ([milestone scope](docs/design/web-milestone-one.md)); complete domain/UI parity and live adapters remain future work

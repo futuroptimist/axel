@@ -1,0 +1,15 @@
+{
+  "id": "2026-12-27-github-commit-attribution-recurrence",
+  "date": "2026-12-27",
+  "component": "DSPACE commit attribution via connected GitHub publication",
+  "impact": "DSPACE integration publication paused because an incorrect written identity rule rejected a connector commit that matched the intended identity.",
+  "rootCause": "The historical raw commit matched the intended GitHub login in both name fields but did not match the then-written policy. The maintainer corrected that policy assumption. No underlying connector attribution regression or connector authentication outage is established.",
+  "resolution": "The original object remained unreferenced. The maintainer confirmed the intended name; DSPACE #4979 is the pending fix-forward proposal, with its intended raw identity verified. Candidate publication and policy merge remain unverified.",
+  "references": [
+    "outages/2026-12-23-github-commit-attribution.md",
+    "https://github.com/democratizedspace/dspace/blob/main/CONTRIBUTING.md#agent-commit-identity-contract",
+    "https://github.com/democratizedspace/dspace/pull/4978",
+    "https://github.com/democratizedspace/dspace/pull/4979"
+  ],
+  "longForm": "outages/2026-12-27-github-commit-attribution-recurrence.md"
+}

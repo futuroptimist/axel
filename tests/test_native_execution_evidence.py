@@ -87,6 +87,18 @@ def qualified(observed, *, current=True, attempt="a" * 64):
     )
 
 
+def with_stages(observed, stages, *, logs=None):
+    """Bind the result to altered stages so only the tested gate can reject them."""
+    manifest, receiver, result, _, original_logs = observed
+    return (
+        manifest,
+        receiver,
+        replace(result, result_sha256=result_digest(stages)),
+        stages,
+        original_logs if logs is None else logs,
+    )
+
+
 def test_exact_historical_error_is_not_a_policy_denial():
     actual = (
         "Unified exec process failed: Automatic approval review failed: "
@@ -106,6 +118,17 @@ def test_scope_recovered_with_all_exact_completed_native_stages(observed):
     assert not qualified(observed, attempt="invalid")
     manifest, receiver, result, stages, logs = observed
     assert not qualified(
+        (manifest, receiver, replace(result, executed=False), stages, logs)
+    )
+    assert not qualified(
+        (manifest, receiver, replace(result, exit_code=1), stages, logs)
+    )
+
+
+def test_mismatched_result_digest_rejects_otherwise_complete_stages(observed):
+    manifest, receiver, result, stages, logs = observed
+    assert qualified(observed)
+    assert not qualified(
         (
             manifest,
             receiver,
@@ -113,12 +136,6 @@ def test_scope_recovered_with_all_exact_completed_native_stages(observed):
             stages,
             logs,
         )
-    )
-    assert not qualified(
-        (manifest, receiver, replace(result, executed=False), stages, logs)
-    )
-    assert not qualified(
-        (manifest, receiver, replace(result, exit_code=1), stages, logs)
     )
 
 
@@ -220,12 +237,10 @@ def test_missing_truncated_wrong_and_incomplete_native_logs_fail_closed(observed
         stages[1], log=Artifact.from_bytes(f"{name}.log", truncated), log_complete=False
     )
     assert not qualified(
-        (
-            manifest,
-            receiver,
-            result,
+        with_stages(
+            observed,
             (stages[0], incomplete, *stages[2:]),
-            {**logs, name: truncated},
+            logs={**logs, name: truncated},
         )
     )
 
@@ -252,24 +267,34 @@ def test_missing_truncated_wrong_and_incomplete_native_logs_fail_closed(observed
     ],
 )
 def test_invalid_process_receipts_cannot_be_recovered(observed, change):
-    manifest, receiver, result, stages, logs = observed
+    stages = observed[3]
     altered = replace(stages[1], **change)
-    assert not qualified(
-        (manifest, receiver, result, (stages[0], altered, *stages[2:]), logs)
-    )
+    assert not qualified(with_stages(observed, (stages[0], altered, *stages[2:])))
 
 
-def test_javascript_success_and_stage_order_do_not_substitute(observed):
-    manifest, receiver, result, stages, logs = observed
+def test_javascript_success_does_not_substitute(observed):
+    stages = observed[3]
     substitute = replace(stages[1], name="javascript")
-    assert not qualified(
-        (manifest, receiver, result, (stages[0], substitute, *stages[2:]), logs)
+    assert not qualified(with_stages(observed, (stages[0], substitute, *stages[2:])))
+
+
+def test_wrong_stage_order_rejected_even_with_coherent_times(observed):
+    stages, logs = observed[3:]
+    # Keep each stage individually complete and nonoverlapping, so only
+    # the required stage ordering (not timing or old digest) rejects it.
+    reordered = tuple(
+        replace(stage, started_at=time.started_at, ended_at=time.ended_at)
+        for stage, time in zip(reversed(stages), stages)
     )
-    assert not qualified((manifest, receiver, result, tuple(reversed(stages)), logs))
+    assert all(stage_completed(stage, logs[stage.name]) for stage in reordered)
+    assert not qualified(with_stages(observed, reordered))
+
+
+def test_overlapping_complete_stages_rejected(observed):
+    stages, logs = observed[3:]
     overlapping = replace(stages[2], started_at=stages[1].ended_at - 1)
-    assert not qualified(
-        (manifest, receiver, result, (*stages[:2], overlapping, stages[3]), logs)
-    )
+    assert stage_completed(overlapping, logs[overlapping.name])
+    assert not qualified(with_stages(observed, (*stages[:2], overlapping, stages[3])))
 
 
 def test_alert_once_per_trusted_interruption_even_across_tasks(observed):

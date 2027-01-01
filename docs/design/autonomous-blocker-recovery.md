@@ -130,8 +130,14 @@ requires reconciliation, not assumed success.
 A registry reducer takes an explicit UTC evaluation instant, snapshot
 revision, scoped authority observations, and the referenced dependency
 snapshot; it performs no I/O and does not read the clock implicitly.
-Reject future times, ambiguous timezones, contradictory binding or
-out-of-order revisions. An observation can expire before another item in
+Reject source-event and observation timestamps later than the evaluation
+instant, ambiguous timezones, contradictory binding or out-of-order
+revisions. An expiry timestamp may be in the future; evidence becomes
+stale at the exact expiry instant or later (evaluation time >= expiry).
+A past expiry is stale evidence, not a malformed future observation.
+An expiry before the known source event is inconsistent. If expiry is
+missing or cannot be derived from the qualified observation policy,
+freshness is unknown. An observation can expire before another item in
 the same dashboard. The projection indicates source revision, current
 observation age and whether coverage is partial. A global refresh time
 cannot refresh an individual witness. A stale or missing record displays
@@ -238,10 +244,15 @@ arguments, authority checks, bounded execution and lease expiry; it may
 not use a desired exit predicate to synthesize new authorized operations.
 Retries of a materially identical transient failure use bounded
 exponential backoff and a circuit breaker. A policy restriction or
-missing authority stops, retains evidence and awaits real recovery;
-there is no alternate credential, path or tool workaround. A crash or
-unknown mutation requires read-only result reconciliation before any
-repeat. Work-hours and hard WIP/lane limits remain separate guards.
+missing authority stops, retains evidence and awaits real recovery.
+Do not substitute an alternate credential, path or tool to circumvent
+a denied or required route. A separately authorized replacement of the
+required route is a different, explicit acceptance-contract revision:
+qualify its new predicate, preserve the original failure and label the
+result as a qualified replacement, not recovery of the original route.
+Approval alone does not qualify that replacement or waive its checks.
+A crash or unknown mutation requires read-only result reconciliation
+before any repeat. Work-hours and hard WIP/lane limits remain separate guards.
 
 ## 7. Read-only pilot and acceptance
 
@@ -260,6 +271,8 @@ not a forced one-to-one repository inventory.
 | Actual owner review qualified, then head changes | Invalidate prior readiness, no stale owner request until new exact qualification |
 | Multiple gates same confirmed cause, one uncertain attempt | One recovery episode and original receipt reconciliation, preserve all affected gate exit predicates |
 | Stale partial dashboard and newly added unknown gate | No claim clear, no freshness inferred from render or other items |
+| Known observation at evaluation time; expiry one second later, then evaluation exactly at expiry | Fresh until expiry; stale at equality; a future observation is rejected even if expiry is valid |
+| Original required route denied; separately approved replacement predicate satisfies its own immutable contract | Replacement qualified, original failure retained; approval without verification or unapproved workaround remains held |
 | Approved regrouping moves a stable task into a different stream | Current projection follows approved revision; historical replay retains original branch, actor and skip reason |
 | Two conflict writers or attempted cross-profile relation | Fail closed, unchanged prior committed data, exact receipt or conflict |
 

@@ -7,7 +7,7 @@ only. There is no storage, network, execution, approval or dispatch interface.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from . import lifecycle_records as model
 
@@ -82,6 +82,7 @@ class GateView:
     episode: str
     revision: int
     state: str
+    observed_result: str
     categories: tuple[str, ...]
     actor: str
     next_condition: str
@@ -296,6 +297,7 @@ def project(registry, *, now, current_bindings, expected_revision):
                 gate.binding.episode,
                 gate.revision,
                 state,
+                results[key],
                 categories,
                 (
                     "revalidator"
@@ -420,6 +422,14 @@ def _apply(registry, command, episodes, observations, source_events, positive_ep
                 _effective_result(gate.observation, command.observed_at) == "unmet",
                 "episode_requires_fresh_unmet",
             )
+            if prior is not None:
+                prior_key = (key, prior.binding.episode)
+                model.require(
+                    prior_key in positive_episodes
+                    or replace(gate.binding, episode=prior.binding.episode)
+                    != prior.binding,
+                    "episode_requires_recovery_or_supersession",
+                )
             if prior is not None and set(prior.prerequisites) != set(
                 gate.prerequisites
             ):
@@ -442,10 +452,10 @@ def _apply(registry, command, episodes, observations, source_events, positive_ep
                 "reopen_requires_episode",
             )
         observation = gate.observation
-        # A declared positive witness conservatively retires this episode for
-        # subsequent unmet observations, even after an unknown revalidation.
-        # This identity guard does not by itself establish fresh recovery.
-        if observation.result == "met":
+        # A historically fresh positive witness latches recovery at its own
+        # verified observation time; stale/missing evidence never retires it.
+        # Current projection still independently rechecks freshness and binding.
+        if _effective_result(observation, observation.observed_at) == "met":
             positive_episodes.add((key, episode))
         source_key = (key, observation.source)
         last = observations.get(source_key)
@@ -590,7 +600,7 @@ def confirmed_groups(registry, *, now, current_bindings, expected_revision):
         current_bindings=current_bindings,
         expected_revision=expected_revision,
     )
-    states = {v.gate: v.state for v in views}
+    states = {v.gate: v.observed_result for v in views}
     groups = {}
     for gate in registry.gates:
         if gate.cause is not None:

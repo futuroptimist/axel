@@ -76,7 +76,7 @@ def test_required_dependency_is_transitive():
     c = replace(c, owner_handoff=True)
     views = project(c, b, a)
     assert [v.gate for v in views] == ["a", "b", "c"]
-    assert views[1].state == "waiting"
+    assert views[1].state == "waiting" and views[1].observed_result == "met"
     assert views[2].blocked_by == ("b",) and not views[2].owner_handoff
     assert views[2].next_condition == "await-prerequisites"
     a = replace(a, observation=replace(a.observation, result="met"))
@@ -455,7 +455,7 @@ def test_dependency_change_requires_new_episode_and_snapshot():
     stripped = replace(fresh(b), prerequisites=())
     with pytest.raises(model.RecordError, match="episode_dependencies_changed"):
         recovery.append(journal, command(stripped, revision=1, op="operation-2"))
-    new_binding = replace(stripped.binding, episode="new-b")
+    new_binding = replace(stripped.binding, episode="new-b", task_revision=2)
     stripped = replace(
         stripped,
         binding=new_binding,
@@ -464,3 +464,68 @@ def test_dependency_change_requires_new_episode_and_snapshot():
     with pytest.raises(model.RecordError, match="dependency_snapshot_changed"):
         recovery.append(journal, command(stripped, revision=1, op="operation-2"))
     assert project(*recovery.replay(journal).gates)[1].state == "waiting"
+
+
+def test_unresolved_episode_rename_is_not_a_supersession():
+    g = gate()
+    original, _ = recovery.append(recovery.Journal(SCOPE), command(g))
+    recurrence = fresh(g)
+    binding = replace(g.binding, episode="new-episode")
+    recurrence = replace(
+        recurrence,
+        binding=binding,
+        observation=replace(recurrence.observation, binding=binding),
+    )
+    with pytest.raises(
+        model.RecordError, match="episode_requires_recovery_or_supersession"
+    ):
+        recovery.append(original, command(recurrence, revision=1, op="operation-2"))
+    changed = replace(binding, task_revision=2)
+    superseded = replace(
+        recurrence,
+        binding=changed,
+        observation=replace(recurrence.observation, binding=changed),
+    )
+    next_journal, _ = recovery.append(
+        original, command(superseded, revision=1, op="operation-2")
+    )
+    assert recovery.replay(next_journal).gates == (superseded,)
+    assert recovery.replay(original).gates == (g,)
+
+
+@pytest.mark.parametrize("expiry", [None, 99])
+def test_unqualified_positive_does_not_latch_recovery(expiry):
+    g = gate()
+    original, _ = recovery.append(recovery.Journal(SCOPE), command(g))
+    stale = fresh(g, result="met", expiry=expiry)
+    second, _ = recovery.append(original, command(stale, revision=1, op="operation-2"))
+    assert project(stale)[0].observed_result == "unknown"
+    unmet = fresh(stale, result="unmet", expiry=101)
+    third, _ = recovery.append(second, command(unmet, revision=2, op="operation-3"))
+    assert recovery.replay(third).gates == (unmet,)
+
+
+def test_dependency_wait_preserves_observation_and_confirmed_cause():
+    a = replace(
+        gate(),
+        cause="shared-cause",
+        cause_confirmed=True,
+        cause_boundary="fixture-boundary",
+        cause_evidence_digest="f" * 64,
+    )
+    b = replace(
+        gate("b", prereqs=("a",)),
+        cause=a.cause,
+        cause_confirmed=True,
+        cause_boundary=a.cause_boundary,
+        cause_evidence_digest=a.cause_evidence_digest,
+    )
+    view = project(a, b)[1]
+    assert view.state == "waiting" and view.observed_result == "unmet"
+    groups = recovery.confirmed_groups(
+        recovery.Registry(SCOPE, 1, (a, b), True),
+        now=NOW,
+        current_bindings=(a.binding, b.binding),
+        expected_revision=1,
+    )
+    assert groups[0].gates == ("a", "b")

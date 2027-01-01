@@ -116,6 +116,9 @@ class BaselineView:
     gate: str
     baseline: BaselineRef
     historical_result: str | None
+    historical_baseline: BaselineRef | None
+    historical_capture_consistent: bool
+    observed_result: str | None
     current_result: str
     observation_age: int | None
     source: str
@@ -486,6 +489,39 @@ def validate_history(history):
         previous = baseline
 
 
+def _capture_consistent(row, read, captured_at):
+    # Local acquisition consistency, not authentication or past current readiness.
+    return (
+        _stamp_qualified(read.before)
+        and _stamp_qualified(read.after)
+        and _stamp_key(read.before) == _stamp_key(read.after)
+        and read.before.receipt != read.after.receipt
+        and row.source_revision == read.before.revision
+        and row.source_cursor == read.before.cursor
+        and row.receipt is not None
+        and row.source_at is not None
+        and row.expiry is not None
+        and captured_at < row.expiry
+    )
+
+
+def _historical_rows(history):
+    latest, consistent = {}, {}
+    for item in history:
+        ref = reference(item)
+        for read in item.sources:
+            for row in read.observations:
+                key = row.binding.gate
+                fact = (row, ref, _capture_consistent(row, read, item.captured_at))
+                latest[key] = fact
+                if fact[2]:
+                    consistent[key] = fact
+    # Keep the latest capture-consistent observation rather than displacing
+    # it with unavailable or acquisition-drifted inputs. An initial raw row
+    # without a consistent capture remains explicitly unqualified history.
+    return {**latest, **consistent}
+
+
 def project(baseline, *, now, current_gates, current_sources, history=None):
     """Offline read-only projection of supplied receipts; no provider is called.
 
@@ -496,6 +532,7 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
         history = (baseline,)
     validate_history(history)
     model.require(history[-1] == baseline, "history_tip")
+    historical = _historical_rows(history)
     historical_stamps = {
         (stamp.source, stamp.receipt)
         for item in history
@@ -594,6 +631,9 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
     baseline_ref = reference(baseline)
     for key, item in sorted(selected.items()):
         row = rows.get(key)
+        historical_row, historical_ref, historical_consistent = historical.get(
+            key, (None, None, False)
+        )
         blocked = tuple(p for p in item.prerequisites if p not in accepted)
         current = results[key]
         categories = row.categories if row is not None else ()
@@ -608,11 +648,18 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
             BaselineView(
                 key,
                 baseline_ref,
+                historical_row.result if historical_row is not None else None,
+                historical_ref,
+                historical_consistent,
                 row.result if row is not None else None,
                 current,
-                now - row.observed_at if row is not None else None,
+                (
+                    now - historical_row.observed_at
+                    if historical_row is not None
+                    else None
+                ),
                 item.source,
-                row.source_revision if row is not None else None,
+                historical_row.source_revision if historical_row is not None else None,
                 categories,
                 (
                     "revalidator"

@@ -645,3 +645,54 @@ def test_reused_observation_receipt_after_missing_interval():
     )
     with pytest.raises(model.RecordError, match="receipt_rebound"):
         base.validate_history((first, second, third))
+
+
+def test_unavailable_successor_keeps_original_historical_age_and_reference():
+    row = observation()
+    first = snapshot(row)
+    second = snapshot(
+        selected=first.selected,
+        unavailable=(base.Unavailable("a", "policy-denial"),),
+        revision=2,
+        previous=base.reference(first),
+        captured=106,
+    )
+    v = view(second, now=107, history=(first, second))[0]
+    assert v.current_result == "unknown" and v.observed_result is None
+    assert (
+        v.historical_result == "met"
+        and v.source_revision == 1
+        and v.observation_age == 8
+    )
+    assert (
+        v.historical_baseline == base.reference(first)
+        and v.historical_capture_consistent
+    )
+    assert not v.coverage_complete and not v.owner_handoff and not v.recovery_credit
+
+
+def test_capture_drift_does_not_replace_prior_consistent_history():
+    first = snapshot(observation())
+    row = observation(
+        result="unmet",
+        revision=2,
+        source_event="new-event",
+        observed_at=101,
+        source_at=100,
+        expiry=110,
+    )
+    second = snapshot(row, revision=2, previous=base.reference(first), captured=102)
+    drifted = change_read(second, after=replace(second.sources[0].after, revision=3))
+    v = view(drifted, now=103, history=(first, drifted))[0]
+    assert v.historical_result == "met" and v.historical_baseline == base.reference(
+        first
+    )
+    assert (
+        v.observed_result == "unmet"
+        and v.current_result == "unknown"
+        and v.observation_age == 4
+    )
+    assert v.historical_capture_consistent and not v.coverage_complete
+    first_drift = change_read(first, after=replace(first.sources[0].after, revision=2))
+    v0 = view(first_drift)[0]
+    assert v0.historical_result == "met" and not v0.historical_capture_consistent

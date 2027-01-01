@@ -125,6 +125,7 @@ milestone.
 - [x] configurable, DST-aware working-hours guard for hillclimb mutations (see [Hillclimb](docs/HILLCLIMB.md#working-hours-guard))
 - [x] achieve 100% test coverage
 - [ ] durable execution checkpoints and normal reattachment ([evidence contract and synthetic qualification](docs/design/execution-checkpoint-contract.md)); storage integration, live reconnect evidence and operational authority remain separate
+- [ ] autonomous blocker recovery ([proposed phase 1 design](docs/design/autonomous-blocker-recovery.md)); local synthetic baseline and journal prototypes are advisory only, authoritative adapter and dispatch remain separate
 - [ ] [scoped native execution authorization evidence](docs/design/native-execution-authorization.md); execution adapter and atomic alert delivery remain separate
 - [ ] bounded resumable local backup and restore ([proposed design](docs/design/resumable-backup-contract.md); implementation requires separate authorization)
 - [ ] sanitized kanban domain/UI and adapter extraction ([K269 design](docs/design/sanitized-kanban-contract.md); online integrations, migration and deployment require separate authorization)

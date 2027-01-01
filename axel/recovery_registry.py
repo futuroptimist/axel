@@ -53,6 +53,25 @@ class Observation:
 
 
 @dataclass(frozen=True)
+class CauseWitness:
+    """A corroborating observation attached to one exact gate observation.
+
+    Its source identity and digest are caller-provided, not authenticated here.
+    """
+
+    binding: Binding
+    cause: str
+    boundary: str
+    gate_observation_digest: str
+    source: str
+    source_revision: int
+    source_event: str
+    evidence_digest: str
+    observed_at: int
+    expiry: int | None
+
+
+@dataclass(frozen=True)
 class Gate:
     binding: Binding
     revision: int
@@ -63,9 +82,7 @@ class Gate:
     prerequisites: tuple[str, ...] = ()
     owner_handoff: bool = False
     cause: str | None = None
-    cause_confirmed: bool = False
-    cause_boundary: str | None = None
-    cause_evidence_digest: str | None = None
+    cause_witness: CauseWitness | None = None
 
 
 @dataclass(frozen=True)
@@ -175,23 +192,29 @@ def _gate(gate, scope, now):
         not gate.owner_handoff or "owner" in gate.categories,
         "owner_handoff_category",
     )
-    model.require(type(gate.cause_confirmed) is bool, "cause_confidence")
     if gate.cause is not None:
         _id(gate.cause)
-    if gate.cause_boundary is not None:
-        _id(gate.cause_boundary)
-    if gate.cause_evidence_digest is not None:
-        model.require(type(gate.cause_evidence_digest) is str, "digest_type")
-        model.digest(gate.cause_evidence_digest)
-    model.require(
-        not gate.cause_confirmed
-        or (
-            gate.cause is not None
-            and gate.cause_boundary is not None
-            and gate.cause_evidence_digest is not None
-        ),
-        "cause",
-    )
+    witness = gate.cause_witness
+    if witness is not None:
+        model.require(type(witness) is CauseWitness, "cause_witness_type")
+        _binding(witness.binding, scope)
+        model.require(witness.binding == gate.binding, "cause_binding")
+        model.require(witness.cause == gate.cause, "cause_identity")
+        for part in (
+            witness.cause,
+            witness.boundary,
+            witness.source,
+            witness.source_event,
+        ):
+            _id(part)
+        for part in (witness.gate_observation_digest, witness.evidence_digest):
+            model.require(type(part) is str, "digest_type")
+            model.digest(part)
+        _integer(witness.source_revision, minimum=1)
+        _integer(witness.observed_at)
+        model.require(witness.observed_at <= now, "future_cause_observation")
+        if witness.expiry is not None:
+            _integer(witness.expiry)
 
 
 def validate(registry, now):
@@ -404,6 +427,22 @@ def _command(command, scope):
     return expected, _hash(asdict(command))
 
 
+def _record_source(source_key, witness, observations, source_events):
+    """Keep separate gate and cause provenance high-water marks."""
+    last = observations.get(source_key)
+    if last is not None:
+        model.require(
+            witness.source_revision > last.source_revision or witness == last,
+            "source_revision_conflict",
+        )
+        model.require(witness.observed_at >= last.observed_at, "observation_order")
+    event_key = (*source_key, witness.source_event)
+    remembered = source_events.get(event_key)
+    model.require(remembered is None or remembered == witness, "source_event_conflict")
+    source_events[event_key] = witness
+    observations[source_key] = witness
+
+
 def _apply(registry, command, episodes, observations, source_events, positive_episodes):
     expected, payload = _command(command, registry.scope)
     model.require(command.expected_revision == registry.revision, "registry_conflict")
@@ -452,30 +491,30 @@ def _apply(registry, command, episodes, observations, source_events, positive_ep
                 "reopen_requires_episode",
             )
         observation = gate.observation
+        if prior is not None:
+            previous = prior.observation
+            model.require(
+                observation.observed_at >= previous.observed_at, "observation_order"
+            )
+            model.require(
+                observation.observed_at != previous.observed_at
+                or observation.source == previous.source
+                or observation.result == previous.result,
+                "simultaneous_source_conflict",
+            )
         # A historically fresh positive witness latches recovery at its own
         # verified observation time; stale/missing evidence never retires it.
         # Current projection still independently rechecks freshness and binding.
         if _effective_result(observation, observation.observed_at) == "met":
             positive_episodes.add((key, episode))
-        source_key = (key, observation.source)
-        last = observations.get(source_key)
-        if last is not None:
-            model.require(
-                observation.source_revision > last.source_revision
-                or observation == last,
-                "source_revision_conflict",
-            )
-            model.require(
-                observation.observed_at >= last.observed_at,
-                "observation_order",
-            )
-        event_key = (*source_key, observation.source_event)
-        remembered = source_events.get(event_key)
-        model.require(
-            remembered is None or remembered == observation, "source_event_conflict"
+        _record_source(
+            (key, "gate", observation.source), observation, observations, source_events
         )
-        source_events[event_key] = observation
-        observations[source_key] = observation
+        if gate.cause_witness is not None:
+            witness = gate.cause_witness
+            _record_source(
+                (key, "cause", witness.source), witness, observations, source_events
+            )
         by_id[key] = gate
     updated = Registry(
         registry.scope,
@@ -586,11 +625,29 @@ class CauseGroup:
     evidence_digest: str
 
 
+def observation_digest(observation):
+    """Canonical fingerprint for an already validated synthetic observation."""
+    return _hash(asdict(observation))
+
+
+def _cause_current(gate, now):
+    witness = gate.cause_witness
+    return (
+        witness is not None
+        and witness.gate_observation_digest == observation_digest(gate.observation)
+        and witness.observed_at >= gate.observation.observed_at
+        and witness.expiry is not None
+        and now < witness.expiry
+    )
+
+
 def confirmed_groups(registry, *, now, current_bindings, expected_revision):
     """Advisory grouping only; independently qualified exit gates remain intact.
 
     A matching causal label is insufficient. All fresh unmet witnesses must
-    also agree on boundary, environment, policy, evidence and recovery actor.
+    also carry a fresh cause witness bound to their exact gate observation,
+    agreeing on causal source/event/revision, boundary, environment, policy,
+    evidence, freshness window and recovery actor.
     Authentication and actual corroboration remain adapter responsibilities.
     A hypothesis or a conflicting witness disables grouping that cause.
     """
@@ -608,14 +665,19 @@ def confirmed_groups(registry, *, now, current_bindings, expected_revision):
     result = []
     for cause, gates in sorted(groups.items()):
         if len(gates) < 2 or not all(
-            gate.cause_confirmed and states[gate.binding.gate] == "unmet"
+            _cause_current(gate, now) and states[gate.binding.gate] == "unmet"
             for gate in gates
         ):
             continue
         keys = {
             (
-                g.cause_boundary,
-                g.cause_evidence_digest,
+                g.cause_witness.boundary,
+                g.cause_witness.evidence_digest,
+                g.cause_witness.source,
+                g.cause_witness.source_event,
+                g.cause_witness.source_revision,
+                g.cause_witness.observed_at,
+                g.cause_witness.expiry,
                 g.binding.environment,
                 g.binding.policy_digest,
                 g.actor,
@@ -630,7 +692,7 @@ def confirmed_groups(registry, *, now, current_bindings, expected_revision):
                 cause,
                 first.actor,
                 tuple(sorted(g.binding.gate for g in gates)),
-                first.cause_evidence_digest,
+                first.cause_witness.evidence_digest,
             )
         )
     return tuple(result)

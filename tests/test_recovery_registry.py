@@ -294,40 +294,45 @@ def test_owner_qualification_and_unknown_next_action():
         assert not view.owner_handoff
 
 
+def with_cause(g, cause="cause-1", **kwargs):
+    fields = dict(
+        binding=g.binding,
+        cause=cause,
+        boundary="fixture-boundary",
+        gate_observation_digest=recovery.observation_digest(g.observation),
+        source="fixture-cause-source",
+        source_revision=1,
+        source_event="fixture-cause-event",
+        evidence_digest="f" * 64,
+        observed_at=100,
+        expiry=101,
+    )
+    fields.update(kwargs)
+    return replace(g, cause=cause, cause_witness=recovery.CauseWitness(**fields))
+
+
+def groups(*gates, now=NOW):
+    revision = max(g.revision for g in gates)
+    return recovery.confirmed_groups(
+        recovery.Registry(SCOPE, revision, gates, True),
+        now=now,
+        current_bindings=tuple(g.binding for g in gates),
+        expected_revision=revision,
+    )
+
+
 def test_confirmed_grouping_does_not_change_gate_exit_predicates():
-    a = replace(
-        gate(),
-        cause="cause-1",
-        cause_confirmed=True,
-        cause_boundary="fixture-boundary",
-        cause_evidence_digest="f" * 64,
-    )
-    b = replace(
-        gate("b"),
-        cause=a.cause,
-        cause_confirmed=True,
-        cause_boundary=a.cause_boundary,
-        cause_evidence_digest=a.cause_evidence_digest,
-    )
-
-    def groups(*gates):
-        return recovery.confirmed_groups(
-            recovery.Registry(SCOPE, 1, gates, True),
-            now=NOW,
-            current_bindings=tuple(g.binding for g in gates),
-            expected_revision=1,
-        )
-
+    a, b = with_cause(gate()), with_cause(gate("b"))
     assert groups(a, b)[0].gates == ("a", "b")
     assert groups(a) == ()
-    assert groups(a, replace(b, cause_confirmed=False)) == ()
-    assert groups(a, replace(b, cause_boundary="other-boundary")) == ()
+    assert groups(a, replace(b, cause_witness=None)) == ()
+    assert groups(a, with_cause(b, boundary="other-boundary")) == ()
     assert groups(a, replace(b, actor="other-actor")) == ()
     recovered = replace(b, observation=replace(b.observation, result="met"))
     assert groups(a, recovered) == ()
     assert [v.state for v in project(a, recovered)] == ["unmet", "met"]
-    with pytest.raises(model.RecordError, match="cause"):
-        groups(a, replace(b, cause_evidence_digest=None))
+    with pytest.raises(model.RecordError, match="cause_identity"):
+        groups(a, replace(b, cause="other"))
 
 
 def test_reused_source_event_and_observation_order_fail_closed():
@@ -506,26 +511,92 @@ def test_unqualified_positive_does_not_latch_recovery(expiry):
 
 
 def test_dependency_wait_preserves_observation_and_confirmed_cause():
-    a = replace(
-        gate(),
-        cause="shared-cause",
-        cause_confirmed=True,
-        cause_boundary="fixture-boundary",
-        cause_evidence_digest="f" * 64,
-    )
-    b = replace(
-        gate("b", prereqs=("a",)),
-        cause=a.cause,
-        cause_confirmed=True,
-        cause_boundary=a.cause_boundary,
-        cause_evidence_digest=a.cause_evidence_digest,
-    )
+    a = with_cause(gate(), cause="shared-cause")
+    b = with_cause(gate("b", prereqs=("a",)), cause="shared-cause")
     view = project(a, b)[1]
     assert view.state == "waiting" and view.observed_result == "unmet"
-    groups = recovery.confirmed_groups(
-        recovery.Registry(SCOPE, 1, (a, b), True),
-        now=NOW,
-        current_bindings=(a.binding, b.binding),
-        expected_revision=1,
+    assert groups(a, b)[0].gates == ("a", "b")
+
+
+def test_cross_source_delayed_positive_rejected_in_append_and_replay():
+    g = gate()
+    original, receipt = recovery.append(recovery.Journal(SCOPE), command(g))
+    delayed = fresh(g, result="met", source="other-source", observed_at=98)
+    invalid = command(delayed, revision=1, op="operation-2")
+    with pytest.raises(model.RecordError, match="observation_order"):
+        recovery.append(original, invalid)
+    _, payload = recovery._command(invalid, SCOPE)
+    invalid_receipt = recovery._receipt(invalid, payload, 2, receipt.chain_digest)
+    corrupted = replace(
+        original, entries=original.entries + (recovery.Entry(invalid, invalid_receipt),)
     )
-    assert groups[0].gates == ("a", "b")
+    with pytest.raises(model.RecordError, match="observation_order"):
+        recovery.replay(corrupted)
+    tied = fresh(g, result="met", source="other-source")
+    with pytest.raises(model.RecordError, match="simultaneous_source_conflict"):
+        recovery.append(original, command(tied, revision=1, op="operation-2"))
+    qualified = fresh(g, result="met", source="other-source", observed_at=100)
+    newer, _ = recovery.append(
+        original, command(qualified, revision=1, op="operation-2")
+    )
+    assert recovery.replay(newer).gates == (qualified,)
+    assert recovery.replay(original).gates == (g,)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"expiry": None},
+        {"expiry": 100},
+        {"observed_at": 98},
+        {"gate_observation_digest": "0" * 64},
+        {"source": "other-source"},
+        {"source_event": "other-event"},
+        {"source_revision": 2},
+        {"evidence_digest": "0" * 64},
+    ],
+)
+def test_stale_or_conflicting_cause_witness_does_not_group(changes):
+    a, b = with_cause(gate()), with_cause(gate("b"), **changes)
+    assert groups(a, b) == ()
+    assert [v.observed_result for v in project(a, b)] == ["unmet", "unmet"]
+
+
+def test_cause_witness_must_bind_current_observation_and_scope():
+    a, b = with_cause(gate()), with_cause(gate("b"))
+    # Gate source evidence may be refreshed without silently refreshing the
+    # independently corroborating cause observation.
+    fresh_b = fresh(b, observed_at=100, expiry=105)
+    assert groups(a, fresh_b) == ()
+    assert groups(a, with_cause(fresh_b))[0].gates == ("a", "b")
+    with pytest.raises(model.RecordError, match="cause_binding"):
+        groups(a, with_cause(b, binding=a.binding))
+    with pytest.raises(model.RecordError, match="future_cause_observation"):
+        groups(a, with_cause(b, observed_at=101))
+    with pytest.raises(model.RecordError, match="scope"):
+        groups(
+            a,
+            with_cause(b, binding=replace(b.binding, scope=model.Scope("other", "p"))),
+        )
+
+
+def test_causal_source_event_cannot_be_rebound_to_new_gate_observation():
+    a = with_cause(gate())
+    original, _ = recovery.append(recovery.Journal(SCOPE), command(a))
+    newer = fresh(a, observed_at=100, expiry=105)
+    # Keeping the historical witness is fine, but it no longer groups.
+    second, _ = recovery.append(original, command(newer, revision=1, op="operation-2"))
+    assert recovery.replay(second).gates == (newer,)
+    # Silently replacing its associated observation at the same source
+    # revision or reusing the event at a later revision is contradictory.
+    rebinding = with_cause(newer)
+    with pytest.raises(model.RecordError, match="source_revision_conflict"):
+        recovery.append(original, command(rebinding, revision=1, op="operation-2"))
+    rebinding = with_cause(newer, source_revision=2)
+    with pytest.raises(model.RecordError, match="source_event_conflict"):
+        recovery.append(original, command(rebinding, revision=1, op="operation-2"))
+    corrected = with_cause(newer, source_revision=2, source_event="new-cause-event")
+    accepted, _ = recovery.append(
+        original, command(corrected, revision=1, op="operation-2")
+    )
+    assert recovery.replay(accepted).gates == (corrected,)

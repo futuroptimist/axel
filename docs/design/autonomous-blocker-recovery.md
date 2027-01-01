@@ -326,14 +326,22 @@ or retrospectively reinterpret old observations. The baseline is an
 advisory, derived observation until a real adapter is qualified. Do not
 claim that a local file or synthetic digest is authenticated provenance.
 
-A baseline observation carries the identity and binding fields from
-section 3, including the source identity and exact source cursor or
-revision, actual observation and source-event times (unknown when absent),
-evidence reference and digest, explicit result and qualified expiry policy.
-Record the selected gate manifest, declared dependencies and any unavailable
-coverage. Bind policy, task/contract, artifact, environment and dependency
-revisions; a read adapter returns observations and capability limitations,
-not permission to operate. Re-read independently observed current bindings
+A baseline has a separate identity namespace: scoped stable gate and
+selection-series identity, an opaque baseline record ID and a contiguous
+baseline revision within that series. This sequence is independent of
+provider/source revisions, registry revisions, and episode/journal record
+revisions. An immutable successor references the prior baseline identity
+and revision; it never consumes an episode ID, episode revision or journal
+operation key. Baseline observations reuse only the applicable non-episode
+binding and observation fields from section 3: source identity and exact
+source cursor or revision, actual observation and source-event times
+(unknown when absent), evidence reference and digest, explicit result and
+qualified expiry policy. No episode ID or episode-only identity, revision,
+receipt or attempt field is inherited. Record the selected gate manifest,
+declared dependencies and any unavailable coverage. Bind policy,
+task/contract, artifact, environment and dependency revisions; a read
+adapter returns observations and capability limitations, not permission
+to operate. Re-read independently observed current bindings
 and source revisions before the projection. Preserve unresolved conflicts
 and reject mixed, stale or incompatible sources; if a coherent selected
 snapshot cannot be verified, label it partial and suppress readiness.
@@ -363,9 +371,11 @@ receipt IDs or explicit absence; do not treat a locally generated
 digest as a provider receipt. Compare source metadata before and after
 each bounded acquisition, re-read selected bindings independently, and
 disclose non-atomic cross-source coverage. If evidence changes during
-the read or the audience cannot be verified, retain the previous qualified
-observation with its original age or show unknown; never silently retry
-a denied source. Retain only necessary evidence references. Discard
+the read or the audience cannot be verified, force the affected current
+projection to unknown and coverage to partial; retain the previous qualified
+observation only as historical evidence with its original age, never as
+current readiness even if its prior expiry has not elapsed. Never silently
+retry a denied source. Retain only necessary evidence references. Discard
 experimental local derivatives through their scoped local control path
 without touching source data; verify that the original source record,
 board, workflow, approval and audience remain unchanged. No live baseline
@@ -377,7 +387,7 @@ invented negative controls and an authorized selected read-only pilot:
 
 | Case | Evidence required |
 | --- | --- |
-| Initially met, unknown and unmet | Preserve distinct baseline results; no synthetic failure, recovery, duration or owner handoff; only a fresh unmet episode may enter the journal |
+| Initially met, unknown and unmet | Preserve distinct baseline results and independent baseline identity/revision; no inherited episode fields, synthetic failure, recovery, duration or owner handoff; only a fresh unmet episode may enter the journal |
 | A later observation changes a baseline predicate | Bind new receipt and exact source revision, retain prior baseline and source ordering; a newly verified unmet predicate starts an ordinary episode |
 | Changed binding, source drift, missing source time/expiry or partial coverage | Re-read or display unknown; suppress readiness, no portfolio-wide clear claim |
 | Conflicting owner-action metadata | Surface discrepancy without manufacturing eligibility; reconcile authoritative record and actual owner request before any handoff |
@@ -389,9 +399,12 @@ episode/eligibility records at their current binding and authority boundary.
 It must not treat the baseline as an operation queue or use its state to
 reserve a lease or wake a recovery playbook without the normal admission
 and revalidation. Phase 3 can display baseline coverage and unresolved
-discrepancies alongside actual trace history; phase 4 excludes baseline
-met/unknown records from recovery, time-to-recovery and avoided-intervention
-counts. A baseline-only discovery is not a recovered blocker. This increment
+discrepancies alongside actual trace history; phase 4 excludes all
+baseline-only observations (met, unknown and unmet) from recovery,
+time-to-recovery and avoided-intervention measures. Only a separately
+admitted actual episode with a qualified measured interval and bound exit
+can contribute those measures under the existing comparison rules.
+A baseline-only discovery is not a recovered blocker. This increment
 remains design-only pending separately reviewed implementation and a
 qualified read-only adapter.
 

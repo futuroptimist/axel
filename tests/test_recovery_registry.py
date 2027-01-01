@@ -42,14 +42,15 @@ def gate(key="a", *, result="unmet", categories=("external",), prereqs=()):
     )
 
 
-def project(*gates, now=NOW, complete=True, bindings=None, revision=1):
+def project(*gates, now=NOW, complete=True, bindings=None, revision=None):
     if bindings is None:
         bindings = tuple(g.binding for g in gates)
+    current = max((g.revision for g in gates), default=1)
     return recovery.project(
-        recovery.Registry(SCOPE, 1, gates, complete),
+        recovery.Registry(SCOPE, current, gates, complete),
         now=now,
         current_bindings=bindings,
-        expected_revision=revision,
+        expected_revision=current if revision is None else revision,
     )
 
 
@@ -222,7 +223,7 @@ def test_conflicts_and_invalid_graph_leave_prior_unchanged():
         recovery.append(j2, replace(c, operation="another-writer"))
     with pytest.raises(model.RecordError, match="gate_conflict"):
         recovery.append(j1, replace(c, expected_gates=(("a", 0),)))
-    with pytest.raises(model.RecordError, match="missing_prerequisite"):
+    with pytest.raises(model.RecordError, match="episode_dependencies_changed"):
         recovery.append(
             j1, replace(c, changes=(replace(candidate, prerequisites=("b",)),))
         )
@@ -348,8 +349,21 @@ def test_batched_append_rejects_cycle_and_retains_all_prior_records():
     a, b = gate(), gate("b")
     journal, _ = recovery.append(recovery.Journal(SCOPE), command(b, a))
     assert recovery.replay(journal).gates == (a, b)
-    a2 = replace(fresh(a), prerequisites=("b",))
-    b2 = replace(fresh(b), prerequisites=("a",))
+
+    def changed(g, prerequisite):
+        v = fresh(g)
+        binding = replace(
+            v.binding, episode="new-" + v.binding.gate, dependency_digest="f" * 64
+        )
+        return replace(
+            v,
+            binding=binding,
+            observation=replace(v.observation, binding=binding),
+            prerequisites=(prerequisite,),
+        )
+
+    a2 = changed(a, "b")
+    b2 = changed(b, "a")
     with pytest.raises(model.RecordError, match="dependency_cycle"):
         recovery.append(journal, command(a2, b2, revision=1, op="operation-2"))
     assert recovery.replay(journal).gates == (a, b)
@@ -376,22 +390,26 @@ def test_malformed_commands_fail_closed(field, value, reason):
 
 def test_unknown_revalidation_cannot_erase_prior_positive_episode():
     initial = recovery.Journal(SCOPE)
-    original = gate(result="met")
+    original = gate()
     first, _ = recovery.append(initial, command(original))
-    unknown = fresh(original, result="unknown")
+    positive = fresh(original, result="met")
+    recovered, _ = recovery.append(
+        first, command(positive, revision=1, op="operation-2")
+    )
+    unknown = fresh(positive, result="unknown")
     second, receipt = recovery.append(
-        first, command(unknown, revision=1, op="operation-2")
+        recovered, command(unknown, revision=2, op="operation-3")
     )
     assert recovery.replay(second).gates == (unknown,)
     assert project(unknown)[0].state == "unknown"
     recurrence = fresh(unknown, result="unmet")
-    invalid = command(recurrence, revision=2, op="operation-3")
+    invalid = command(recurrence, revision=3, op="operation-4")
     with pytest.raises(model.RecordError, match="reopen_requires_episode"):
         recovery.append(second, invalid)
     # Even an internally consistent receipt cannot legitimize an invalid
     # historical transition during a cold replay.
     _, digest = recovery._command(invalid, SCOPE)
-    invalid_receipt = recovery._receipt(invalid, digest, 3, receipt.chain_digest)
+    invalid_receipt = recovery._receipt(invalid, digest, 4, receipt.chain_digest)
     corrupted = replace(
         second, entries=second.entries + (recovery.Entry(invalid, invalid_receipt),)
     )
@@ -404,8 +422,45 @@ def test_unknown_revalidation_cannot_erase_prior_positive_episode():
         observation=replace(recurrence.observation, binding=binding),
     )
     reopened, _ = recovery.append(
-        second, command(recurrence, revision=2, op="operation-3")
+        second, command(recurrence, revision=3, op="operation-4")
     )
     assert recovery.replay(reopened).gates == (recurrence,)
     assert recovery.replay(first).gates == (original,)
     assert recovery.replay(second).gates == (unknown,)
+
+
+@pytest.mark.parametrize(
+    "result,expiry", [("met", 101), ("unknown", 101), ("unmet", 100), ("unmet", None)]
+)
+def test_new_episode_requires_fresh_unmet(result, expiry):
+    g = gate(result=result)
+    g = replace(g, observation=replace(g.observation, expiry=expiry))
+    with pytest.raises(model.RecordError, match="episode_requires_fresh_unmet"):
+        recovery.append(recovery.Journal(SCOPE), command(g))
+
+
+def test_impossible_gate_revision_suppresses_projection():
+    g = replace(gate(categories=("owner",)), owner_handoff=True)
+    impossible = recovery.Registry(SCOPE, 0, (g,), True)
+    with pytest.raises(model.RecordError, match="impossible_gate_revision"):
+        recovery.project(
+            impossible, now=NOW, current_bindings=(g.binding,), expected_revision=0
+        )
+
+
+def test_dependency_change_requires_new_episode_and_snapshot():
+    a, b = gate(), gate("b", categories=("owner",), prereqs=("a",))
+    b = replace(b, owner_handoff=True)
+    journal, _ = recovery.append(recovery.Journal(SCOPE), command(a, b))
+    stripped = replace(fresh(b), prerequisites=())
+    with pytest.raises(model.RecordError, match="episode_dependencies_changed"):
+        recovery.append(journal, command(stripped, revision=1, op="operation-2"))
+    new_binding = replace(stripped.binding, episode="new-b")
+    stripped = replace(
+        stripped,
+        binding=new_binding,
+        observation=replace(stripped.observation, binding=new_binding),
+    )
+    with pytest.raises(model.RecordError, match="dependency_snapshot_changed"):
+        recovery.append(journal, command(stripped, revision=1, op="operation-2"))
+    assert project(*recovery.replay(journal).gates)[1].state == "waiting"

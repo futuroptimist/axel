@@ -207,6 +207,7 @@ def validate(registry, now):
     by_id = {}
     for gate in registry.gates:
         _gate(gate, registry.scope, now)
+        model.require(gate.revision <= registry.revision, "impossible_gate_revision")
         key = gate.binding.gate
         model.require(key not in by_id, "duplicate_gate")
         by_id[key] = gate
@@ -415,9 +416,24 @@ def _apply(registry, command, episodes, observations, source_events, positive_ep
         )
         if prior is None or prior.binding.episode != episode:
             model.require((key, episode) not in episodes, "episode_reuse")
+            model.require(
+                _effective_result(gate.observation, command.observed_at) == "unmet",
+                "episode_requires_fresh_unmet",
+            )
+            if prior is not None and set(prior.prerequisites) != set(
+                gate.prerequisites
+            ):
+                model.require(
+                    prior.binding.dependency_digest != gate.binding.dependency_digest,
+                    "dependency_snapshot_changed",
+                )
             episodes.add((key, episode))
         else:
             model.require(prior.binding == gate.binding, "episode_binding_changed")
+            model.require(
+                set(prior.prerequisites) == set(gate.prerequisites),
+                "episode_dependencies_changed",
+            )
             model.require(
                 not (
                     (key, episode) in positive_episodes

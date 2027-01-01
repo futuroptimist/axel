@@ -1,0 +1,17 @@
+{
+  "id": "2026-12-31-cloud-validation-network-policy",
+  "date": "2026-12-31",
+  "component": "Cloud network policy during required DSPACE root validation",
+  "impact": "A documentation-only candidate passed targeted checks, but the mandatory root suite ended without a final verdict or PR handoff. No application or production outage was established.",
+  "rootCause": "The execution result explicitly reported a denied network request to GitHub. Local inspection found a partial clone with missing historical quest blobs and a real history-dependent test that may trigger lazy acquisition; an isolated local fixture demonstrated this mechanism, but the real initiating subprocess and underlying policy reason remain unconfirmed.",
+  "resolution": "Preserved the candidate and independent evidence, notified the maintainer, and stopped retries. Separate authenticated GitHub reads and Site operations worked. Original required validation recovery remains unverified; proposed input preflight, stage provenance and fail-closed classification safeguards are not yet implemented.",
+  "references": [
+    "outages/2026-12-31-cloud-validation-network-policy.md",
+    "outages/2026-12-13-github-authentication-loss.md",
+    "outages/2026-12-23-cloud-execution-authorization.md",
+    "https://github.com/democratizedspace/dspace/blob/064ae1865a8f620137522da38e2da083c6097498/tests/newQuestsList.test.ts",
+    "https://github.com/democratizedspace/dspace/blob/064ae1865a8f620137522da38e2da083c6097498/scripts/update-new-quests.mjs",
+    "https://github.com/futuroptimist/axel/pull/286"
+  ],
+  "longForm": "outages/2026-12-31-cloud-validation-network-policy.md"
+}

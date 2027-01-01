@@ -540,7 +540,7 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
         for stamp in (read.before, read.after)
     }
     historical_observations = {
-        (row.binding.gate, row.receipt)
+        row.receipt
         for item in history
         for read in item.sources
         for row in read.observations
@@ -570,6 +570,18 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
             "unexpected_or_duplicate_current_source",
         )
         stamps[stamp.source] = stamp
+    # The current per-gate binding receipt is intentionally not a batch
+    # receipt: there is no typed provider batch binding in this prototype.
+    binding_receipt_counts = {}
+    for current in gates.values():
+        binding_receipt_counts[current.receipt] = (
+            binding_receipt_counts.get(current.receipt, 0) + 1
+        )
+    other_receipts = (
+        historical_observations
+        | {receipt for _, receipt in historical_stamps}
+        | {stamp.receipt for stamp in stamps.values()}
+    )
     issues = {}
     for key, item in selected.items():
         local = []
@@ -597,7 +609,8 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
                 current is not None
                 and current.binding == row.binding
                 and current.receipt is not None
-                and (key, current.receipt) not in historical_observations
+                and current.receipt not in other_receipts
+                and binding_receipt_counts[current.receipt] == 1
                 and current.observed_at >= baseline.captured_at
             ):
                 local.append("binding_unverified")

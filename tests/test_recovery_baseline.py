@@ -696,3 +696,24 @@ def test_capture_drift_does_not_replace_prior_consistent_history():
     first_drift = change_read(first, after=replace(first.sources[0].after, revision=2))
     v0 = view(first_drift)[0]
     assert v0.historical_result == "met" and not v0.historical_capture_consistent
+
+
+def test_independent_current_gate_receipt_cannot_be_shared_or_reused_across_gates():
+    a, b = observation("a"), observation("b")
+    s = snapshot(a, b)
+    shared = (
+        base.CurrentGate(a.binding, None, NOW, "same-binding-read"),
+        base.CurrentGate(b.binding, None, NOW, "same-binding-read"),
+    )
+    result = view(s, gates=shared)
+    assert all(
+        v.current_result == "unknown" and not v.coverage_complete for v in result
+    )
+    assert all("binding_unverified" in v.issues for v in result)
+    for receipt in (b.receipt, s.sources[0].before.receipt, "current-read"):
+        reused = (
+            base.CurrentGate(a.binding, None, NOW, receipt),
+            base.CurrentGate(b.binding, None, NOW, "binding-b"),
+        )
+        assert all(v.current_result == "unknown" for v in view(s, gates=reused))
+    assert all(v.current_result == "met" for v in view(s))

@@ -298,6 +298,116 @@ never asserts full portfolio health. Review coverage of the five fixture
 classes before moving to real autonomous dispatch. Design and prototype
 success must not be advertised as a live recovery mechanism.
 
+### Initial observation baseline (read-only onboarding)
+
+The selected private pilot exposed a distinction the initial episode journal
+cannot represent by itself. Thirteen selected current observations covered
+all five recoverability classes: four met, six unmet and three unknown.
+A direct advisory snapshot represented all thirteen; only four independent,
+actually unmet observations were admitted to a local journal. Exact receipt
+lookup, identical replay, changed-payload rejection, expiry, binding mismatch
+and incomplete-coverage controls passed. Admission of an initially met or
+unknown predicate was correctly rejected. Current next-action metadata also
+disagreed with two newer source observations; those discrepancies required
+reconciliation, not fabricated owner readiness. These are aggregate
+results of a scoped, read-only experiment, not public operational records,
+proof of live persistence, a complete portfolio inventory or phase 1
+acceptance.
+
+Do not weaken fresh-unmet episode admission to import preexisting state.
+Instead, propose a separately versioned, immutable **observation baseline**
+for initial read-only onboarding. A baseline is not an episode, attempt,
+recovery, approval, or journal operation. It captures the selected scope,
+explicit coverage manifest and independent current observations, including
+met and unknown without an invented prior unmet predicate. Keep it distinct
+from the append journal and from the authoritative board. A later coherent
+snapshot supersedes a baseline projection by reference; it does not delete
+or retrospectively reinterpret old observations. The baseline is an
+advisory, derived observation until a real adapter is qualified. Do not
+claim that a local file or synthetic digest is authenticated provenance.
+
+A baseline has a separate identity namespace: scoped stable gate and
+selection-series identity, an opaque baseline record ID and a contiguous
+baseline revision within that series. This sequence is independent of
+provider/source revisions, registry revisions, and episode/journal record
+revisions. An immutable successor references the prior baseline identity
+and revision; it never consumes an episode ID, episode revision or journal
+operation key. Baseline observations reuse only the applicable non-episode
+binding and observation fields from section 3: source identity and exact
+source cursor or revision, actual observation and source-event times
+(unknown when absent), evidence reference and digest, explicit result and
+qualified expiry policy. No episode ID or episode-only identity, revision,
+receipt or attempt field is inherited. Record the selected gate manifest,
+declared dependencies and any unavailable coverage. Bind policy,
+task/contract, artifact, environment and dependency revisions; a read
+adapter returns observations and capability limitations, not permission
+to operate. Re-read independently observed current bindings
+and source revisions before the projection. Preserve unresolved conflicts
+and reject mixed, stale or incompatible sources; if a coherent selected
+snapshot cannot be verified, label it partial and suppress readiness.
+A read receipt freshness window does not establish continuous runtime
+health; an unknown or expired witness remains unknown. Do not infer a
+dependency or an owner handoff from a title, board text, report or the
+mere presence of an observation.
+
+Only an independently verified, current, unmet predicate with a fresh
+observation may start a new episode using the existing append contract.
+Record the observed onset as such, with earlier onset explicitly unknown;
+the new episode may reference the baseline without promoting it into a
+prior failure or silently reversing its original result. If an initially
+met baseline later becomes unmet, use the actual new verified observation
+and ordinary fresh-unmet admission. Initially unknown evidence requires
+revalidation; unknown becoming met resolves an observation uncertainty,
+not a failure episode. Only an actual episode with a qualified bound exit
+can contribute recovery credit. Existing journal replay, source-order,
+supersession, cause-witness, scope and exact receipt semantics stay
+unchanged. No baseline field grants dispatch or a write capability.
+
+Qualify the real read adapter against the selected source contracts before
+using its observations outside a local report. Enumerate only supported
+read operations, verified owner/profile/audience boundary, bounded
+selection, pagination and source-version semantics. Record exact read
+receipt IDs or explicit absence; do not treat a locally generated
+digest as a provider receipt. Compare source metadata before and after
+each bounded acquisition, re-read selected bindings independently, and
+disclose non-atomic cross-source coverage. If evidence changes during
+the read or the audience cannot be verified, force the affected current
+projection to unknown and coverage to partial; retain the previous qualified
+observation only as historical evidence with its original age, never as
+current readiness even if its prior expiry has not elapsed. Never silently
+retry a denied source. Retain only necessary evidence references. Discard
+experimental local derivatives through their scoped local control path
+without touching source data; verify that the original source record,
+board, workflow, approval and audience remain unchanged. No live baseline
+writer, adapter installation, dispatch, or permission expansion is
+authorized by this design.
+
+The next acceptance increment must demonstrate the following with
+invented negative controls and an authorized selected read-only pilot:
+
+| Case | Evidence required |
+| --- | --- |
+| Initially met, unknown and unmet | Preserve distinct baseline results and independent baseline identity/revision; no inherited episode fields, synthetic failure, recovery, duration or owner handoff; only a fresh unmet episode may enter the journal |
+| A later observation changes a baseline predicate | Bind new receipt and exact source revision, retain prior baseline and source ordering; a newly verified unmet predicate starts an ordinary episode |
+| Changed binding, source drift, missing source time/expiry or partial coverage | Re-read or display unknown; suppress readiness, no portfolio-wide clear claim |
+| Conflicting owner-action metadata | Surface discrepancy without manufacturing eligibility; reconcile authoritative record and actual owner request before any handoff |
+| Read-only adapter and experimental cleanup | Exact source/receipt identity, declared capability and audience unchanged, evidence of bounded local cleanup without any source mutation |
+| Existing episode history | Existing journal admission and exact replay/lookup remain unchanged; no baseline-derived recovery credit or duplicate episode |
+
+A later phase 2 dispatcher may consume only separately qualified
+episode/eligibility records at their current binding and authority boundary.
+It must not treat the baseline as an operation queue or use its state to
+reserve a lease or wake a recovery playbook without the normal admission
+and revalidation. Phase 3 can display baseline coverage and unresolved
+discrepancies alongside actual trace history; phase 4 excludes all
+baseline-only observations (met, unknown and unmet) from recovery,
+time-to-recovery and avoided-intervention measures. Only a separately
+admitted actual episode with a qualified measured interval and bound exit
+can contribute those measures under the existing comparison rules.
+A baseline-only discovery is not a recovered blocker. This increment
+remains design-only pending separately reviewed implementation and a
+qualified read-only adapter.
+
 ## 8. Later projections and measurement
 
 The future dispatcher consumes the qualified registry, not the dashboard.

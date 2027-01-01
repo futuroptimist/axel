@@ -353,8 +353,8 @@ def _observed_after(row, old):
     )
     if row.source_revision == old.source_revision:
         model.require(
-            (row.binding, row.result, row.source_cursor)
-            == (old.binding, old.result, old.source_cursor),
+            row.source_event == old.source_event
+            and _event_fact(row) == _event_fact(old),
             "source_revision_conflict",
         )
 
@@ -386,11 +386,38 @@ def reference(baseline):
     )
 
 
+def _bind_receipts(rows, reads, facts):
+    # A provider read may cover several selected gates. Bind the complete
+    # observed group, not an arbitrary single row, to its scoped receipt ID.
+    groups = {}
+    for row in rows.values():
+        if row.receipt is not None:
+            key = (row.source, "observation", row.receipt)
+            groups.setdefault(key, []).append(row)
+    visible = {
+        key: tuple(sorted(group, key=lambda row: row.binding.gate))
+        for key, group in groups.items()
+    }
+    for read in reads.values():
+        for stamp in (read.before, read.after):
+            if stamp.receipt is None:
+                continue
+            key = (stamp.source, "stamp", stamp.receipt)
+            model.require(
+                key not in visible or visible[key] == stamp, "receipt_rebound"
+            )
+            visible[key] = stamp
+    for key, fact in visible.items():
+        model.require(key not in facts or facts[key] == fact, "receipt_rebound")
+        facts[key] = fact
+
+
 def validate_successor(baseline, previous):
     """Validate one immutable baseline link; do not write a journal."""
     _, rows, reads, _ = _snapshot(baseline)
     if previous is None:
         model.require(baseline.revision == 1, "initial_revision")
+        _bind_receipts(rows, reads, {})
         return
     _, prior_rows, prior_reads, _ = _snapshot(previous)
     model.require(
@@ -415,6 +442,9 @@ def validate_successor(baseline, previous):
                 and _event_fact(row) == _event_fact(old),
                 "source_event_rebound",
             )
+    facts = {}
+    _bind_receipts(prior_rows, prior_reads, facts)
+    _bind_receipts(rows, reads, facts)
 
 
 def validate_history(history):
@@ -423,7 +453,7 @@ def validate_history(history):
         type(history) is tuple and 0 < len(history) <= MAX_EVENTS, "history_limit"
     )
     seen, latest_sources, latest_rows, event_facts = set(), {}, {}, {}
-    latest_times = {}
+    latest_times, receipt_facts = {}, {}
     previous = None
     for baseline in history:
         validate_successor(baseline, previous)
@@ -452,6 +482,7 @@ def validate_history(history):
                 "source_event_rebound",
             )
             event_facts[key] = fact
+        _bind_receipts(rows, reads, receipt_facts)
         previous = baseline
 
 
@@ -465,6 +496,18 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
         history = (baseline,)
     validate_history(history)
     model.require(history[-1] == baseline, "history_tip")
+    historical_stamps = {
+        (stamp.source, stamp.receipt)
+        for item in history
+        for read in item.sources
+        for stamp in (read.before, read.after)
+    }
+    historical_observations = {
+        (row.binding.gate, row.receipt)
+        for item in history
+        for read in item.sources
+        for row in read.observations
+    }
     selected, rows, reads, unavailable = _snapshot(baseline)
     _number(now)
     model.require(now >= baseline.captured_at, "evaluation_before_capture")
@@ -508,15 +551,16 @@ def project(baseline, *, now, current_gates, current_sources, history=None):
                 and stamp is not None
                 and _stamp_qualified(stamp)
                 and _stamp_key(stamp) == _stamp_key(read.after)
-                and len({read.before.receipt, read.after.receipt, stamp.receipt}) == 3
-                and stamp.observed_at >= read.after.observed_at
+                and read.before.receipt != read.after.receipt
+                and (stamp.source, stamp.receipt) not in historical_stamps
+                and stamp.observed_at >= baseline.captured_at
             ):
                 local.append("source_or_audience_unverified")
             if not (
                 current is not None
                 and current.binding == row.binding
                 and current.receipt is not None
-                and current.receipt != row.receipt
+                and (key, current.receipt) not in historical_observations
                 and current.observed_at >= baseline.captured_at
             ):
                 local.append("binding_unverified")

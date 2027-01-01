@@ -35,7 +35,7 @@ def stamp(source="fixture-source", revision=1, observed=98, **kwargs):
         "cursor-" + str(revision),
         "e" * 64,
         observed,
-        "receipt-" + str(observed),
+        "receipt-" + source + "-" + str(revision) + "-" + str(observed),
         True,
         True,
     )
@@ -51,7 +51,7 @@ def observation(key="a", result="met", source="fixture-source", revision=1, **kw
         "event-" + key,
         "fixture-evidence-" + key,
         "f" * 64,
-        "receipt-observation-" + key,
+        "receipt-observation-" + key + "-" + str(revision),
         99,
         97,
         105,
@@ -467,7 +467,7 @@ def test_invalid_current_and_history():
     "patch",
     [
         {"receipt": None},
-        {"receipt": "receipt-observation-a"},
+        {"receipt": "receipt-observation-a-1"},
         {"observed_at": 99},
     ],
 )
@@ -539,5 +539,109 @@ def test_reused_event_identity_and_same_revision_conflict():
         previous=base.reference(first),
         captured=102,
     )
-    with pytest.raises(model.RecordError, match="source_event_rebound"):
+    with pytest.raises(model.RecordError, match="source_revision_conflict"):
         base.validate_history((first, altered))
+
+
+def test_unchanged_source_revision_cannot_replace_event_or_extend_expiry():
+    row = observation()
+    first = snapshot(row)
+    later = replace(
+        row, observed_at=106, receipt="fresh-read", source_event="new-event", expiry=110
+    )
+    successor = snapshot(
+        later, revision=2, previous=base.reference(first), captured=107
+    )
+    with pytest.raises(model.RecordError, match="source_revision_conflict"):
+        base.validate_history((first, successor))
+    # A newly read identical fact does not refresh its original expiry.
+    old_fact = replace(row, observed_at=106, receipt="fresh-read")
+    same_fact = snapshot(
+        old_fact, revision=2, previous=base.reference(first), captured=107
+    )
+    assert (
+        view(same_fact, now=108, history=(first, same_fact))[0].current_result
+        == "unknown"
+    )
+
+
+def test_current_source_read_cannot_predate_baseline_capture():
+    s = snapshot(observation(), captured=103)
+    stale = replace(s.sources[0].after, observed_at=101, receipt="distinct-but-old")
+    v = view(s, now=104, sources=(stale,))[0]
+    assert v.current_result == "unknown" and "source_or_audience_unverified" in v.issues
+    assert view(s, now=104)[0].current_result == "met"
+
+
+def test_receipt_rebinding_observation_and_read_stamp():
+    row = observation()
+    first = snapshot(row)
+    newer = observation(
+        result="unmet",
+        revision=2,
+        source_event="new-event",
+        observed_at=101,
+        source_at=100,
+        receipt=row.receipt,
+    )
+    second = snapshot(newer, revision=2, previous=base.reference(first), captured=102)
+    with pytest.raises(model.RecordError, match="receipt_rebound"):
+        base.validate_history((first, second))
+    valid = replace(newer, receipt="new-observation-receipt")
+    second = snapshot(valid, revision=2, previous=base.reference(first), captured=102)
+    assert view(second, now=103, history=(first, second))[0].current_result == "unmet"
+    read = second.sources[0]
+    rebound = change_read(
+        second, before=replace(read.before, receipt=first.sources[0].before.receipt)
+    )
+    with pytest.raises(model.RecordError, match="receipt_rebound"):
+        base.validate_history((first, rebound))
+    stale = replace(read.after, receipt=first.sources[0].after.receipt, observed_at=103)
+    assert (
+        view(second, now=103, history=(first, second), sources=(stale,))[
+            0
+        ].current_result
+        == "unknown"
+    )
+
+
+def test_batch_observation_receipt_can_cover_multiple_gates_but_not_change_payload():
+    a, b = observation("a", receipt="batch"), observation("b", receipt="batch")
+    first = snapshot(a, b)
+    assert all(v.current_result == "met" for v in view(first))
+    second = snapshot(
+        a,
+        selected=first.selected,
+        unavailable=(base.Unavailable("b", "source-unavailable"),),
+        revision=2,
+        previous=base.reference(first),
+        captured=101,
+    )
+    with pytest.raises(model.RecordError, match="receipt_rebound"):
+        base.validate_history((first, second))
+
+
+def test_reused_observation_receipt_after_missing_interval():
+    row = observation()
+    first = snapshot(row)
+    second = snapshot(
+        selected=first.selected,
+        unavailable=(base.Unavailable("a", "source-unavailable"),),
+        revision=2,
+        previous=base.reference(first),
+        captured=101,
+    )
+    third = snapshot(
+        observation(
+            revision=2,
+            source_event="new-event",
+            observed_at=102,
+            source_at=100,
+            receipt=row.receipt,
+        ),
+        revision=3,
+        previous=base.reference(second),
+        captured=103,
+    )
+    with pytest.raises(model.RecordError, match="receipt_rebound"):
+        base.validate_history((first, second, third))

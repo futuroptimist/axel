@@ -401,7 +401,7 @@ def _command(command, scope):
     return expected, _hash(asdict(command))
 
 
-def _apply(registry, command, episodes, observations, source_events):
+def _apply(registry, command, episodes, observations, source_events, positive_episodes):
     expected, payload = _command(command, registry.scope)
     model.require(command.expected_revision == registry.revision, "registry_conflict")
     by_id = validate(registry, command.observed_at)
@@ -420,12 +420,17 @@ def _apply(registry, command, episodes, observations, source_events):
             model.require(prior.binding == gate.binding, "episode_binding_changed")
             model.require(
                 not (
-                    prior.observation.result == "met"
+                    (key, episode) in positive_episodes
                     and gate.observation.result == "unmet"
                 ),
                 "reopen_requires_episode",
             )
         observation = gate.observation
+        # A declared positive witness conservatively retires this episode for
+        # subsequent unmet observations, even after an unknown revalidation.
+        # This identity guard does not by itself establish fresh recovery.
+        if observation.result == "met":
+            positive_episodes.add((key, episode))
         source_key = (key, observation.source)
         last = observations.get(source_key)
         if last is not None:
@@ -473,6 +478,7 @@ def _replay(journal):
     episodes = set()
     observations = {}
     source_events = {}
+    positive_episodes = set()
     previous = "0" * 64
     last_time = 0
     for entry in journal.entries:
@@ -482,7 +488,7 @@ def _replay(journal):
         _integer(command.observed_at)
         model.require(command.observed_at >= last_time, "event_order")
         registry, payload = _apply(
-            registry, command, episodes, observations, source_events
+            registry, command, episodes, observations, source_events, positive_episodes
         )
         model.require(command.operation not in receipts, "duplicate_operation")
         receipt = _receipt(command, payload, registry.revision, previous)
@@ -498,6 +504,7 @@ def _replay(journal):
         episodes,
         observations,
         source_events,
+        positive_episodes,
         previous,
         last_time,
     )
@@ -521,9 +528,16 @@ def append(journal, command):
     This is not a concurrent persistence interface. A real adapter must enforce
     atomic compare-and-swap and authenticate scope/actor at its write boundary.
     """
-    registry, receipts, episodes, observations, source_events, previous, last_time = (
-        _replay(journal)
-    )
+    (
+        registry,
+        receipts,
+        episodes,
+        observations,
+        source_events,
+        positive_episodes,
+        previous,
+        last_time,
+    ) = _replay(journal)
     _, payload = _command(command, registry.scope)
     prior = receipts.get(command.operation)
     if prior is not None:
@@ -531,7 +545,9 @@ def append(journal, command):
         return journal, prior
     model.require(len(journal.entries) < MAX_EVENTS, "journal_limit")
     model.require(command.observed_at >= last_time, "event_order")
-    updated, _ = _apply(registry, command, episodes, observations, source_events)
+    updated, _ = _apply(
+        registry, command, episodes, observations, source_events, positive_episodes
+    )
     receipt = _receipt(command, payload, updated.revision, previous)
     return Journal(journal.scope, journal.entries + (Entry(command, receipt),)), receipt
 

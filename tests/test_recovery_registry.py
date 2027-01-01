@@ -372,3 +372,40 @@ def test_malformed_commands_fail_closed(field, value, reason):
     with pytest.raises(model.RecordError, match=reason):
         recovery.append(journal, replace(command(gate()), **{field: value}))
     assert recovery.replay(journal).revision == 0
+
+
+def test_unknown_revalidation_cannot_erase_prior_positive_episode():
+    initial = recovery.Journal(SCOPE)
+    original = gate(result="met")
+    first, _ = recovery.append(initial, command(original))
+    unknown = fresh(original, result="unknown")
+    second, receipt = recovery.append(
+        first, command(unknown, revision=1, op="operation-2")
+    )
+    assert recovery.replay(second).gates == (unknown,)
+    assert project(unknown)[0].state == "unknown"
+    recurrence = fresh(unknown, result="unmet")
+    invalid = command(recurrence, revision=2, op="operation-3")
+    with pytest.raises(model.RecordError, match="reopen_requires_episode"):
+        recovery.append(second, invalid)
+    # Even an internally consistent receipt cannot legitimize an invalid
+    # historical transition during a cold replay.
+    _, digest = recovery._command(invalid, SCOPE)
+    invalid_receipt = recovery._receipt(invalid, digest, 3, receipt.chain_digest)
+    corrupted = replace(
+        second, entries=second.entries + (recovery.Entry(invalid, invalid_receipt),)
+    )
+    with pytest.raises(model.RecordError, match="reopen_requires_episode"):
+        recovery.replay(corrupted)
+    binding = replace(recurrence.binding, episode="recurrence")
+    recurrence = replace(
+        recurrence,
+        binding=binding,
+        observation=replace(recurrence.observation, binding=binding),
+    )
+    reopened, _ = recovery.append(
+        second, command(recurrence, revision=2, op="operation-3")
+    )
+    assert recovery.replay(reopened).gates == (recurrence,)
+    assert recovery.replay(first).gates == (original,)
+    assert recovery.replay(second).gates == (unknown,)

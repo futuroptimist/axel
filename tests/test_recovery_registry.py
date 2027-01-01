@@ -1,0 +1,374 @@
+"""Invented, deterministic gate fixtures; no live project or owner data."""
+
+from dataclasses import replace
+
+import pytest
+
+from axel import lifecycle_records as model
+from axel import recovery_registry as recovery
+
+SCOPE = model.Scope("fixture-workspace", "fixture-profile")
+NOW = 100
+
+
+def gate(key="a", *, result="unmet", categories=("external",), prereqs=()):
+    binding = recovery.Binding(
+        SCOPE,
+        key,
+        "episode-" + key,
+        "task-" + key,
+        1,
+        "a" * 64,
+        "b" * 64,
+        "fixture-env",
+        "predicate-" + key,
+        "d" * 64,
+        "e" * 64,
+    )
+    observation = recovery.Observation(
+        binding,
+        "fixture-source",
+        1,
+        "c" * 64,
+        99,
+        98,
+        101,
+        result,
+        "fixture-event-" + key,
+        owner_qualified="owner" in categories,
+    )
+    return recovery.Gate(
+        binding, 1, observation, categories, "fixture-actor", "check-fixture", prereqs
+    )
+
+
+def project(*gates, now=NOW, complete=True, bindings=None, revision=1):
+    if bindings is None:
+        bindings = tuple(g.binding for g in gates)
+    return recovery.project(
+        recovery.Registry(SCOPE, 1, gates, complete),
+        now=now,
+        current_bindings=bindings,
+        expected_revision=revision,
+    )
+
+
+def test_expiry_boundary_and_future_observation():
+    g = gate()
+    view = project(g)[0]
+    assert view.state == "unmet"
+    assert view.current_coverage and view.freshness_verified
+    assert view.source == g.observation.source and view.source_revision == 1
+    assert view.observation_age == 1
+    stale = project(g, now=101)[0]
+    assert stale.state == "unknown" and not stale.freshness_verified
+    assert stale.current_coverage and stale.observation_age == 2
+    future = replace(g, observation=replace(g.observation, observed_at=101))
+    with pytest.raises(model.RecordError, match="future_observation"):
+        project(future)
+
+
+def test_required_dependency_is_transitive():
+    a = gate()
+    b = gate("b", result="met", prereqs=("a",))
+    c = gate("c", categories=("owner",), prereqs=("b",))
+    c = replace(c, owner_handoff=True)
+    views = project(c, b, a)
+    assert [v.gate for v in views] == ["a", "b", "c"]
+    assert views[1].state == "waiting"
+    assert views[2].blocked_by == ("b",) and not views[2].owner_handoff
+    assert views[2].next_condition == "await-prerequisites"
+    a = replace(a, observation=replace(a.observation, result="met"))
+    views = project(a, b, c)
+    assert views[2].owner_handoff and not views[2].grants_authority
+
+
+def test_uncertain_source_cannot_handoff():
+    g = gate(categories=("owner",))
+    g = replace(g, owner_handoff=True)
+    assert project(g)[0].owner_handoff
+    for view in (
+        project(g, complete=False)[0],
+        project(g, revision=2)[0],
+        project(g, bindings=())[0],
+        project(g, bindings=(replace(g.binding, task_revision=2),))[0],
+    ):
+        assert view.state == "unknown"
+        assert not view.owner_handoff
+        assert not view.current_coverage and not view.freshness_verified
+        assert "unknown" in view.categories
+
+
+@pytest.mark.parametrize("category", ["external", "policy", "unknown"])
+def test_multiple_constraints_do_not_create_ready_owner_action(category):
+    g = replace(gate(categories=("owner", category)), owner_handoff=True)
+    assert not project(g)[0].owner_handoff
+
+
+def test_obsolete_owner_action_retired_at_positive_observation():
+    g = gate(categories=("owner",))
+    g = replace(g, owner_handoff=True)
+    g = replace(g, observation=replace(g.observation, result="met"))
+    assert not project(g)[0].owner_handoff
+
+
+def test_stale_observation_and_unknown_expiry():
+    g = gate()
+    for expiry in (None, 100, 99):
+        value = replace(g, observation=replace(g.observation, expiry=expiry))
+        assert project(value)[0].state == "unknown"
+
+
+def test_bad_dependencies_fail_closed():
+    a = gate(prereqs=("b",))
+    with pytest.raises(model.RecordError, match="missing_prerequisite"):
+        project(a)
+    b = gate("b", prereqs=("a",))
+    with pytest.raises(model.RecordError, match="dependency_cycle"):
+        project(a, b)
+    with pytest.raises(model.RecordError, match="duplicate_gate"):
+        project(a, a)
+    with pytest.raises(model.RecordError, match="duplicate_id"):
+        project(replace(a, prerequisites=("b", "b")), b)
+
+
+def test_bindings_and_scope_are_strict():
+    g = gate()
+    with pytest.raises(model.RecordError, match="scope"):
+        project(g, bindings=(replace(g.binding, scope=model.Scope("other", "p")),))
+    with pytest.raises(model.RecordError, match="duplicate_binding"):
+        project(g, bindings=(g.binding, g.binding))
+    wrong = replace(g.observation, binding=replace(g.binding, task_revision=2))
+    with pytest.raises(model.RecordError, match="observation_binding"):
+        project(replace(g, observation=wrong))
+
+
+def test_evidence_categories_are_independent_of_result():
+    g = gate(categories=("policy", "external"))
+    assert project(g)[0].categories == ("policy", "external")
+    assert project(g)[0].state == "unmet"
+    assert not project(g)[0].grants_authority
+    g = replace(g, observation=replace(g.observation, result="met"))
+    assert project(g)[0].state == "met"
+    assert project(g)[0].categories == ("policy", "external")
+
+
+def test_inconsistent_observation_time():
+    g = gate()
+    with pytest.raises(model.RecordError, match="source_time"):
+        project(replace(g, observation=replace(g.observation, source_at=100)))
+    with pytest.raises(model.RecordError, match="expiry_before_event"):
+        project(replace(g, observation=replace(g.observation, expiry=97)))
+
+
+def command(*gates, revision=0, op="operation-1", now=NOW, expected=None):
+    if expected is None:
+        expected = tuple((g.binding.gate, g.revision - 1) for g in gates)
+    return recovery.Append(
+        SCOPE,
+        op,
+        "fixture-actor",
+        revision,
+        expected,
+        gates,
+        now,
+        True,
+        "fixture-reason",
+    )
+
+
+def fresh(g, **kwargs):
+    return replace(
+        g,
+        revision=g.revision + 1,
+        observation=replace(
+            g.observation,
+            source_revision=g.observation.source_revision + 1,
+            source_event="event-" + str(g.observation.source_revision + 1),
+            **kwargs,
+        ),
+    )
+
+
+def test_atomic_receipt_and_replay_after_lost_result():
+    initial = recovery.Journal(SCOPE)
+    g = gate()
+    c1 = command(g)
+    j1, receipt = recovery.append(initial, c1)
+    assert not initial.entries
+    assert recovery.lookup(j1, scope=SCOPE, operation=c1.operation) == receipt
+    assert recovery.lookup(j1, scope=SCOPE, operation="missing") is None
+    g2 = fresh(g, result="met")
+    j2, receipt2 = recovery.append(j1, command(g2, revision=1, op="operation-2"))
+    assert receipt2.registry_revision == 2
+    assert recovery.replay(j2).gates == (g2,)
+    assert recovery.replay(j1).gates == (g,)
+    assert recovery.append(j2, c1) == (j2, receipt)
+    assert receipt.chain_digest != receipt2.chain_digest
+    with pytest.raises(model.RecordError, match="operation_conflict"):
+        recovery.append(j2, replace(c1, actor="other"))
+    with pytest.raises(model.RecordError, match="scope"):
+        recovery.lookup(j2, scope=model.Scope("other", "p"), operation=c1.operation)
+
+
+def test_conflicts_and_invalid_graph_leave_prior_unchanged():
+    g = gate()
+    initial = recovery.Journal(SCOPE)
+    j1, _ = recovery.append(initial, command(g))
+    candidate = fresh(g, result="met")
+    c = command(candidate, revision=1, op="operation-2")
+    j2, _ = recovery.append(j1, c)
+    with pytest.raises(model.RecordError, match="registry_conflict"):
+        recovery.append(j2, replace(c, operation="another-writer"))
+    with pytest.raises(model.RecordError, match="gate_conflict"):
+        recovery.append(j1, replace(c, expected_gates=(("a", 0),)))
+    with pytest.raises(model.RecordError, match="missing_prerequisite"):
+        recovery.append(
+            j1, replace(c, changes=(replace(candidate, prerequisites=("b",)),))
+        )
+    assert recovery.replay(j1).gates == (g,)
+    assert recovery.replay(j2).gates == (candidate,)
+
+
+def test_history_preserves_superseded_binding_and_requires_new_episode():
+    g = gate()
+    j1, _ = recovery.append(recovery.Journal(SCOPE), command(g))
+    old = fresh(g, result="met")
+    j2, _ = recovery.append(j1, command(old, revision=1, op="operation-2"))
+    invalid = fresh(old, result="unmet")
+    with pytest.raises(model.RecordError, match="reopen_requires_episode"):
+        recovery.append(j2, command(invalid, revision=2, op="operation-3"))
+    changed = replace(invalid.binding, task_revision=2)
+    invalid = replace(
+        invalid,
+        binding=changed,
+        observation=replace(invalid.observation, binding=changed),
+    )
+    with pytest.raises(model.RecordError, match="episode_binding_changed"):
+        recovery.append(j2, command(invalid, revision=2, op="operation-3"))
+    changed = replace(changed, episode="episode-new")
+    reopened = replace(
+        invalid,
+        binding=changed,
+        observation=replace(invalid.observation, binding=changed),
+    )
+    j3, _ = recovery.append(j2, command(reopened, revision=2, op="operation-3"))
+    assert recovery.replay(j3).gates == (reopened,)
+    assert recovery.replay(j2).gates == (old,)
+    reused = fresh(reopened)
+    reused = replace(
+        reused,
+        binding=old.binding,
+        observation=replace(reused.observation, binding=old.binding),
+    )
+    with pytest.raises(model.RecordError, match="episode_reuse"):
+        recovery.append(j3, command(reused, revision=3, op="operation-4"))
+
+
+def test_source_conflict_and_tampered_receipt():
+    g = gate()
+    j1, _ = recovery.append(recovery.Journal(SCOPE), command(g))
+    bad = replace(g, revision=2, observation=replace(g.observation, result="met"))
+    with pytest.raises(model.RecordError, match="source_revision_conflict"):
+        recovery.append(j1, command(bad, revision=1, op="operation-2"))
+    entry = j1.entries[0]
+    tampered = replace(
+        j1,
+        entries=(
+            replace(entry, receipt=replace(entry.receipt, chain_digest="f" * 64)),
+        ),
+    )
+    with pytest.raises(model.RecordError, match="receipt_integrity"):
+        recovery.replay(tampered)
+
+
+def test_owner_qualification_and_unknown_next_action():
+    g = replace(gate(categories=("owner",)), owner_handoff=True)
+    assert project(g)[0].owner_handoff
+    unqualified = replace(g, observation=replace(g.observation, owner_qualified=False))
+    assert not project(unqualified)[0].owner_handoff
+    for name in ("policy_digest", "dependency_digest"):
+        view = project(g, bindings=(replace(g.binding, **{name: "f" * 64}),))[0]
+        assert view.state == "unknown" and view.next_condition == "revalidate"
+        assert not view.owner_handoff
+
+
+def test_confirmed_grouping_does_not_change_gate_exit_predicates():
+    a = replace(
+        gate(),
+        cause="cause-1",
+        cause_confirmed=True,
+        cause_boundary="fixture-boundary",
+        cause_evidence_digest="f" * 64,
+    )
+    b = replace(
+        gate("b"),
+        cause=a.cause,
+        cause_confirmed=True,
+        cause_boundary=a.cause_boundary,
+        cause_evidence_digest=a.cause_evidence_digest,
+    )
+
+    def groups(*gates):
+        return recovery.confirmed_groups(
+            recovery.Registry(SCOPE, 1, gates, True),
+            now=NOW,
+            current_bindings=tuple(g.binding for g in gates),
+            expected_revision=1,
+        )
+
+    assert groups(a, b)[0].gates == ("a", "b")
+    assert groups(a) == ()
+    assert groups(a, replace(b, cause_confirmed=False)) == ()
+    assert groups(a, replace(b, cause_boundary="other-boundary")) == ()
+    assert groups(a, replace(b, actor="other-actor")) == ()
+    recovered = replace(b, observation=replace(b.observation, result="met"))
+    assert groups(a, recovered) == ()
+    assert [v.state for v in project(a, recovered)] == ["unmet", "met"]
+    with pytest.raises(model.RecordError, match="cause"):
+        groups(a, replace(b, cause_evidence_digest=None))
+
+
+def test_reused_source_event_and_observation_order_fail_closed():
+    g = gate()
+    j1, _ = recovery.append(recovery.Journal(SCOPE), command(g))
+    reused = replace(
+        g, revision=2, observation=replace(g.observation, source_revision=2)
+    )
+    with pytest.raises(model.RecordError, match="source_event_conflict"):
+        recovery.append(j1, command(reused, revision=1, op="operation-2"))
+    early = fresh(g, observed_at=98)
+    with pytest.raises(model.RecordError, match="observation_order"):
+        recovery.append(j1, command(early, revision=1, op="operation-2"))
+    with pytest.raises(model.RecordError, match="event_order"):
+        recovery.append(j1, command(fresh(g), revision=1, op="operation-2", now=99))
+
+
+def test_batched_append_rejects_cycle_and_retains_all_prior_records():
+    a, b = gate(), gate("b")
+    journal, _ = recovery.append(recovery.Journal(SCOPE), command(b, a))
+    assert recovery.replay(journal).gates == (a, b)
+    a2 = replace(fresh(a), prerequisites=("b",))
+    b2 = replace(fresh(b), prerequisites=("a",))
+    with pytest.raises(model.RecordError, match="dependency_cycle"):
+        recovery.append(journal, command(a2, b2, revision=1, op="operation-2"))
+    assert recovery.replay(journal).gates == (a, b)
+
+
+@pytest.mark.parametrize(
+    "field,value,reason",
+    [
+        ("expected_revision", True, "integer"),
+        ("expected_gates", (("a", 0), ("a", 0)), "expected_gates"),
+        ("expected_gates", (("b", 0),), "expected_keys"),
+        ("coverage_complete", "true", "coverage"),
+        ("schema_version", 2, "schema_version"),
+        ("schema_version", True, "schema_version"),
+        ("actor", "bad identity", "id"),
+    ],
+)
+def test_malformed_commands_fail_closed(field, value, reason):
+    journal = recovery.Journal(SCOPE)
+    with pytest.raises(model.RecordError, match=reason):
+        recovery.append(journal, replace(command(gate()), **{field: value}))
+    assert recovery.replay(journal).revision == 0
